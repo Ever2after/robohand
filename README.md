@@ -167,6 +167,26 @@ D405 다음에 D435와 웹캠을 한 대씩 열어 같은 정지 보드를 16장
 - **PLY 저장**은 표시 중인 카메라를 합쳐 보드 좌표계로 내보냅니다.
 - Space는 재생, ←/→는 한 프레임 이동입니다. 마우스 왼쪽 드래그로 회전, 가운데 드래그로 이동, 휠로 확대합니다.
 
+## D405 3대와 RGB 4대의 웹 재생
+
+[Robohand 데이터셋](https://huggingface.co/datasets/Ever2after/robohand-data)의 봉합·절개·니들 홀더 시연을 브라우저에서 재생합니다. D405 원본 깊이는 녹화 당시 보드 좌표계에서 합칩니다. VGGT-Omega로 RGB 카메라 자세를 추정하고 D405 보정값으로 미터 단위에 맞춥니다. 고해상도 ChArUco 촬영을 제공하면 홀드아웃 코너 오차를 계산하고 오차가 감소할 때 보정 자세를 적용합니다.
+
+Python 3.11 이상에서 `pip install -r requirements-omega.txt`를 실행합니다. `estimate` 단계는 CUDA, PyTorch와 torchvision이 필요합니다. [공식 VGGT-Omega 체크아웃](https://github.com/facebookresearch/vggt-omega)과 [1B-512 가중치](https://huggingface.co/facebook/VGGT-Omega)를 준비합니다. 추출·정합·내보내기에는 GPU나 RealSense SDK 없이 CPU를 사용합니다.
+
+데이터셋의 `recordings/<작업>/<테이크>/` 구조를 유지합니다. 기본값은 봉합 `20261120_131813_212182`, 절개 `20261120_132331_273600`, 니들 홀더 `20261120_132631_612320`입니다. 각 테이크의 원본 깊이, 컬러, 웹캠 영상, 타임스탬프 CSV, `session.json`, `calibration.json`이 필요합니다. 같은 D405 보정과 고정 카메라 배치를 사용한 다른 녹화는 `extract --take 작업/테이크`를 작업당 한 번씩 지정합니다.
+
+```bash
+python -m robohand.replay.omega extract data/omega-input/recordings data/omega/frames
+python -m robohand.replay.omega estimate data/omega/frames data/omega/predictions \
+  --source /path/to/vggt-omega --checkpoint /path/to/vggt_omega_1b_512.pt
+python -m robohand.replay.omega align data/omega/frames data/omega/predictions data/omega/camera_poses.json \
+  --charuco data/omega-input/calibrations/checkerboard_20261120_130857/highres
+python -m robohand.replay.omega export data/omega/frames data/omega/camera_poses.json data/omega/site
+python -m http.server 8765 --bind 127.0.0.1 --directory data/omega/site
+```
+
+브라우저에서 `http://127.0.0.1:8765`를 열면 WebM 영상 세 개와 인터랙티브 3D 뷰어를 사용할 수 있습니다. 뷰어에서는 4대 RGB 영상의 깊이 재투영을 보고 VGGT-Omega 초기 자세와 보정 자세를 전환할 수 있습니다. 기본 샘플링은 5 Hz이며, 프레임은 공통 호스트 시각에 가장 가까운 원본 샘플로 선택합니다. 카메라 자세, 모델 체크섬, 프레임별 시각은 `camera_poses.json`과 `replay_metrics.json`에 저장됩니다.
+
 ## 명령줄
 
 ```powershell

@@ -11,11 +11,11 @@ import threading
 
 import cv2
 import numpy as np
-import pyrealsense2 as rs
 
 from ..cameras.d405 import LUT
 from ..paths import ACTIVE_CALIBRATION, CALIBRATIONS, RECORDINGS
 from ..settings import read_settings
+from .geometry import camera_rays
 
 SESSION_CALIBRATION = "calibration.json"   # snapshot written next to session.json at record start
 CALIBRATION_ORIGINS = {
@@ -98,21 +98,6 @@ def session_calibration(folder, manifest):
     if _usable(active, serials):
         return active, "active", ACTIVE_CALIBRATION
     return None, None, None
-
-
-def camera_rays(intrinsics):
-    """Use the SDK's calibrated inverse distortion, with axial depth=1 meter."""
-    intr = rs.intrinsics()
-    for key in ("width", "height", "fx", "fy", "ppx", "ppy"):
-        setattr(intr, key, intrinsics[key])
-    model_name = intrinsics.get("model", "distortion.none").split(".")[-1]
-    if model_name == "modified_brown_conrady":
-        raise ValueError("이 보정 모델은 직접 역투영을 지원하지 않습니다.")
-    intr.model = getattr(rs.distortion, model_name)
-    intr.coeffs = intrinsics.get("coeffs", [0.0]*5)
-    points = [rs.rs2_deproject_pixel_to_point(intr, [x,y], 1.0)
-              for y in range(intr.height) for x in range(intr.width)]
-    return np.asarray(points, dtype=np.float32).reshape(intr.height, intr.width, 3)
 
 
 class PaletteInverse:

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robohand | 7-camera reconstruction</title>
+<style>
+  :root{color-scheme:dark;--panel:#131c26;--line:#2a3949;--text:#eef5fc;--muted:#a8bbce;--accent:#8fe5d5;font:15px/1.45 system-ui,sans-serif}
+  *{box-sizing:border-box}body{margin:0;background:#0c131b;color:var(--text)}
+  main{max-width:1510px;margin:auto;padding:24px clamp(14px,3vw,42px) 26px}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+  h1{font-size:clamp(22px,3vw,31px);letter-spacing:-.035em;margin:0;font-weight:650}
+  .summary,small,output{color:var(--muted);font-variant-numeric:tabular-nums}
+  .toolbar{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;margin-bottom:14px}
+  label{display:inline-flex;align-items:center;gap:8px}input{accent-color:var(--accent)}
+  button,select{font:inherit;color:inherit;background:#192636;border:1px solid #35495c;border-radius:7px;padding:7px 10px}
+  button{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}
+  button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,340px);align-items:start;gap:16px}
+  .scene{position:relative;height:clamp(410px,66vh,820px);overflow:hidden;background:#0d1621;border:1px solid var(--line);border-radius:12px}
+  .scene>canvas{display:block;width:100%;height:100%;touch-action:none}.labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .labels span{position:absolute;font-size:11px;font-weight:650;border:1px solid currentColor;border-radius:4px;padding:2px 4px;background:#111923;white-space:nowrap;transform:translate(7px,-50%)}
+  .scene-tools{position:absolute;left:12px;bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .scene-tools button{background:#131d29e8;font-size:12px}.scene-tools small{background:#131d29e8;border-radius:4px;padding:5px 7px}
+  .time{display:flex;align-items:center;gap:10px;margin-top:12px}.time button{min-width:64px}.time input{flex:1;min-width:0}
+  .time output{white-space:nowrap;font-size:13px}.views{display:grid;gap:9px}figure{margin:0;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:9px}
+  .image{position:relative;aspect-ratio:16/9;background:#0d1621}.image img,.image canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+  figcaption{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:5px 9px;font-size:12px}
+  figcaption span:first-child{font-weight:650}figcaption span:last-child{color:var(--muted);font-variant-numeric:tabular-nums}
+  #error{color:#ffacac;margin-top:10px}
+  @media(max-width:850px){.layout{grid-template-columns:1fr}.views{grid-template-columns:repeat(2,minmax(0,1fr))}.scene{height:clamp(355px,58vh,620px)}}
+  @media(max-width:430px){.time{flex-wrap:wrap}.time input{flex-basis:50%}figure figcaption{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Robohand 3D 재생</h1>
+    <span class="summary" id="summary"></span>
+  </header>
+  <div class="toolbar">
+    <label>작업 <select id="task"></select></label>
+    <label>포인트 색상 <select id="color"><option value="-1">D405 원본</option></select></label>
+    <label><input type="checkbox" id="cameras" checked> 카메라 위치</label>
+    <label><input type="checkbox" id="projection" checked> RGB에 깊이 투영</label>
+    <label><input type="checkbox" id="raw"> VGGT-Omega 초기 자세</label>
+    <a href="index.html" style="color:var(--accent)">동영상 미리보기</a>
+  </div>
+  <div class="layout">
+    <section aria-label="3D 포인트클라우드와 카메라 위치">
+      <div class="scene" id="scene">
+        <div class="labels" id="labels" aria-hidden="true"></div>
+        <div class="scene-tools"><button id="reset" type="button">전체 카메라</button><button id="close-up" type="button">작업면 확대</button><small>ChArUco 좌표계 · 단위 m</small></div>
+      </div>
+      <div class="time">
+        <button id="play" type="button">재생</button>
+        <input id="timeline" type="range" min="0" max="0" value="0" aria-label="재생 시각">
+        <output id="time" for="timeline"></output>
+      </div>
+      <p id="error" role="alert" hidden></p>
+    </section>
+    <aside class="views" id="views" aria-label="RGB 카메라 4대의 영상과 깊이 재투영"></aside>
+  </div>
+</main>
+<script id="capture-data" type="application/json">__CAPTURE_DATA__</script>
+<script type="module" src="./viewer.js"></script>
+</body>
+</html>
