@@ -1,0 +1,52 @@
+{
+  "run": "sam31_sam3d_mhr_v1",
+  "device": "cuda:7",
+  "segmentation": {
+    "backend": "sam3.1",
+    "checkpoint": "data/models/sam3.1/sam3.1_multiplex.pt",
+    "confidence": 0.3
+  },
+  "sam3d": {
+    "python": ".venv-sam3d/bin/python",
+    "repo": "third_party/sam-3d-objects",
+    "config": "data/models/sam3d/checkpoints/pipeline.yaml"
+  },
+  "hands": {
+    "backend": "mediapipe",
+    "model": "mhr",
+    "asset": "data/models/mhr/hand_asset.pt",
+    "checkpoint": "data/models/mediapipe/hand_landmarker.task",
+    "fit_device": "cpu",
+    "iterations": 120
+  },
+  "session": "data/recordings/20261117_134147_822622",
+  "reference_frame": 110,
+  "frames": {
+    "start": 110,
+    "stop": 171,
+    "step": 10
+  },
+  "targets": [
+    {
+      "id": "truck",
+      "kind": "object",
+      "prompt": "yellow toy dump truck",
+      "mesh_backend": "sam3d",
+      "reference_camera": "d405_2"
+    },
+    {
+      "id": "left_hand",
+      "kind": "hand",
+      "side": "left",
+      "prompt": "hand",
+      "multiple": true
+    },
+    {
+      "id": "right_hand",
+      "kind": "hand",
+      "side": "right",
+      "prompt": "hand",
+      "multiple": true
+    }
+  ]
+}

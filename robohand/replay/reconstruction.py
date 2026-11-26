@@ -12,7 +12,7 @@ import threading
 import cv2
 import numpy as np
 
-from ..cameras.d405 import LUT
+from ..depth import LUT
 from ..paths import ACTIVE_CALIBRATION, CALIBRATIONS, RECORDINGS
 from ..settings import read_settings
 from .geometry import camera_rays
@@ -199,10 +199,11 @@ class DepthSequence:
 
     def _read(self, key, path, index, raw=False):
         if key not in self.caps:
+            # Large servers otherwise create a decoder thread per CPU per track.
+            params = [cv2.CAP_PROP_N_THREADS, 1]
             if raw:
-                cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_CONVERT_RGB,0])
-            else:
-                cap = cv2.VideoCapture(str(path))
+                params += [cv2.CAP_PROP_CONVERT_RGB, 0]
+            cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, params)
             if not cap.isOpened():
                 raise OSError(f"영상을 열 수 없습니다: {path.name}")
             self.caps[key] = cap
@@ -220,6 +221,10 @@ class DepthSequence:
         return cv2.cvtColor(image,cv2.COLOR_BGR2RGB)
 
     def load(self, index, stride=2, near=.07, far=.5, clean=True):
+        if not 0 < near < far or not np.isfinite([near, far]).all():
+            raise ValueError("깊이 범위는 0 < 가까움 < 멀어짐 순서로 입력하세요.")
+        if not isinstance(stride, int) or not 1 <= stride <= 16:
+            raise ValueError("포인트 간격은 1–16 사이 정수여야 합니다.")
         index = max(0,min(self.count-1,int(index)))
         key=(index,stride,float(near),float(far),clean)
         with self.lock:

@@ -187,6 +187,48 @@ python -m http.server 8765 --bind 127.0.0.1 --directory data/omega/site
 
 브라우저에서 `http://127.0.0.1:8765`를 열면 WebM 영상 세 개와 인터랙티브 3D 뷰어를 사용할 수 있습니다. 뷰어에서는 4대 RGB 영상의 깊이 재투영을 보고 VGGT-Omega 초기 자세와 보정 자세를 전환할 수 있습니다. 기본 샘플링은 5 Hz이며, 프레임은 공통 호스트 시각에 가장 가까운 원본 샘플로 선택합니다. 카메라 자세, 모델 체크섬, 프레임별 시각은 `camera_poses.json`과 `replay_metrics.json`에 저장됩니다.
 
+## SAM 3D 생성과 RGB-D 피팅
+
+녹화 당시의 D405 보정과 원본 깊이를 사용합니다. SAM 3.1 영상 분할에서 얻은 기준 프레임의 RGB·마스크·깊이 점을 SAM 3D Objects에 넣어 물체 메시를 생성합니다. 여러 카메라의 RGB 특징점과 깊이로 물체의 자세를 맞춥니다. 손은 MediaPipe 영상 관절을 삼각측량해 MHR 메시를 피팅합니다. 배치의 마지막 단계는 투영 윤곽과 깊이로 자세를 다시 맞추고, 필요한 뷰에서 SAM 3 이미지 모델로 손 관측을 복구합니다.
+
+```bash
+./setup-motion.sh
+./setup-sam3d.sh
+.venv-motion/bin/hf auth login
+.venv-motion/bin/python -m robohand.tools.prepare_motion_assets all
+./motion.sh configs/motion_latest.json --doctor
+.venv-motion/bin/python -m robohand.motion.batch configs/motion_batch.json
+```
+
+예제 설정은 `cuda:7`을 사용합니다. 다른 GPU는 설정의 `device`를 바꿉니다. SAM 3D 작업은 별도 `.venv-sam3d` 환경에서 실행되며 CUDA 툴킷과 C++ 컴파일러가 필요합니다. 기본 배치는 `configs/motion_batch.json`의 세 녹화를 분석합니다. 완료된 단계는 재사용하며, 다시 계산할 때는 `--rerun`을 사용합니다. 완료된 초기 피팅을 별도로 재피팅하거나 투영 진단 이미지를 다시 만들 수도 있습니다.
+
+```bash
+.venv-motion/bin/python -m robohand.motion.refine configs/motion_fourth.json \
+  --hand-image-checkpoint data/models/sam3/sam3.pt
+./motion.sh configs/motion_fourth.json --stages compare --rerun
+.venv-motion/bin/python -m robohand.motion.add_tool configs/motion_needle_holder.json
+```
+
+결과는 `data/recordings/<세션>/analysis/<run>/`에 저장합니다. `poses.jsonl`은 미터 단위 보드 좌표계의 자세를, `frames/`는 프레임 메시와 적합도 지표를, `comparisons/`는 카메라별 투영·깊이 오차를 담습니다. `sam3d_inputs/`에는 생성기 입력과 전체 해상도 메시가 들어갑니다.
+
+### 촬영 사진의 메시 생성과 피팅
+
+`configs/sam3d_capture_comparison.json`에서 사진 그룹과 생성·검증 뷰를 지정합니다. 입력 폴더의 HEIC·JPEG·PNG 사진을 정방향 RGB로 변환하고 SAM 3으로 분할합니다. [Depth Anything 3](https://github.com/ByteDance-Seed/Depth-Anything-3)로 포인트맵과 카메라 파라미터를 얻습니다. 단일 시점 SAM 3D Objects와 [MV-SAM3D](https://github.com/devinli123/MV-SAM3D)의 공통 검증 사진에서 실루엣과 윤곽을 비교합니다.
+
+`capture_depth`에는 Depth Anything 3 소스와 가중치가, 다중 시점 `capture_mesh`에는 `third_party/MV-SAM3D`가 필요합니다. 각 프로젝트의 의존성은 해당 명령을 실행하는 환경에 설치합니다.
+
+```bash
+spec=configs/sam3d_capture_comparison.json
+.venv-motion/bin/python -m robohand.tools.prepare_capture_images "$spec"
+.venv-motion/bin/python -m robohand.tools.capture_depth "$spec"
+.venv-sam3d/bin/python -m robohand.tools.capture_mesh "$spec" single
+.venv-sam3d/bin/python -m robohand.tools.capture_mesh "$spec" multi
+.venv-motion/bin/python -m robohand.tools.evaluate_capture_meshes "$spec"
+.venv-motion/bin/python -m robohand.tools.fit_capture_replay "$spec" multi
+```
+
+`fit_capture_replay`는 생성 메시를 `replay.source_config`의 녹화에 맞춥니다. 패드는 홈 무늬와 RGB 특징점, 윤곽, 깊이를 사용합니다. 니들 홀더는 여러 뷰에서 자세와 손잡이 벌어짐 후보를 비교합니다.
+
 ## 명령줄
 
 ```powershell

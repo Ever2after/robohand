@@ -2,6 +2,9 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-motion/
+.venv-sam3d/
+/third_party/
 *.egg-info/
 
 # Session data, user settings and logs (see README: DATA_ROOT)

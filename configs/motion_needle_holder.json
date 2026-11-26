@@ -1,0 +1,29 @@
+{
+  "source_config": "data/recordings/20261117_142147_402231/analysis/sam31_sam3d_mhr_rgbd_v3/config.json",
+  "run": "needle_holder_rgbd_v1",
+  "target": {
+    "id": "needle_holder",
+    "label": "Needle holder",
+    "kind": "object",
+    "prompt": "metal needle driver",
+    "mesh_backend": "sam3d",
+    "reference_camera": "d405_2"
+  },
+  "views": {
+    "d405": {
+      "crop": [339, 182, 503, 303],
+      "positive": [[379, 275], [394, 261], [410, 250], [441, 227]],
+      "negative": [[383, 260], [411, 269], [480, 256]]
+    },
+    "d405_2": {
+      "crop": [274, 165, 384, 260],
+      "positive": [[359, 231], [349, 228], [334, 222], [322, 217], [314, 191]],
+      "negative": [[345, 210], [348, 239], [368, 246]]
+    },
+    "d405_3": {
+      "crop": [156, 230, 297, 314],
+      "positive": [[276, 260], [255, 276], [241, 286], [221, 297], [189, 298]],
+      "negative": [[238, 265], [267, 282], [256, 297]]
+    }
+  }
+}

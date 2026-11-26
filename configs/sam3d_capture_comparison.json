@@ -1,0 +1,23 @@
+{
+  "input_directory": "sam3d",
+  "output_directory": "data/sam3d_comparison",
+  "replay": {
+    "source_config": "data/recordings/20261117_142147_402231/analysis/needle_holder_rgbd_v1/config.json",
+    "grip_hand": "right_hand",
+    "targets": {"pad": "pad", "needle_holder": "needle_holder"}
+  },
+  "capture_groups": [
+    {"id": "pad", "label": "실리콘 봉합 패드", "anchor": 4483, "generation": [4483, 4484, 4485, 4487], "validation": 4486,
+     "prompts": ["silicone suture practice pad"], "whole_image": true},
+    {"id": "scalpel_handle", "label": "메스 핸들", "anchor": 4488, "generation": [4488, 4489], "validation": 4490,
+     "prompts": ["metal scalpel handle", "scalpel handle", "silver surgical instrument"]},
+    {"id": "scissors_open", "label": "가위 (열림)", "anchor": 4492, "generation": [4492, 4493], "validation": 4494,
+     "prompts": ["metal surgical scissors", "scissors"]},
+    {"id": "curved_forceps", "label": "곡형 링 포셉", "anchor": 4495, "generation": [4495, 4496], "validation": 4497,
+     "prompts": ["curved hemostat", "surgical hemostat forceps", "metal needle driver"]},
+    {"id": "needle_holder", "label": "직형 링 도구 (니들 홀더 후보)", "anchor": 4498, "generation": [4498, 4499], "validation": 4500,
+     "prompts": ["surgical needle holder", "metal needle driver", "surgical hemostat forceps"]},
+    {"id": "tweezers", "label": "핀셋", "anchor": 4501, "generation": [4501, 4502], "validation": 4503,
+     "prompts": ["surgical tweezers", "metal surgical forceps", "tweezers"]}
+  ]
+}
