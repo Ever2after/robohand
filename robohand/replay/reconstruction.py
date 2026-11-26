@@ -70,7 +70,7 @@ def session_calibration(folder, manifest):
     Returns (calibration, origin, path); origin is a CALIBRATION_ORIGINS key or None.
     1. the snapshot stored in the recording folder;
     2. older recordings: the newest calibration created before the session started,
-       searched in this data root and next to the recording (…/recordings/<session> → …/calibrations);
+       searched in the configured data root and alongside the recordings directory;
     3. the currently active calibration, flagged as possibly wrong."""
     folder = Path(folder).resolve()
     serials ={info.get("serial") for info in manifest.get("devices", {}).values()} - {None}
@@ -79,6 +79,9 @@ def session_calibration(folder, manifest):
         return stored, "session", folder/SESSION_CALIBRATION
     started = _moment(manifest.get("started_at"))
     data_roots = {CALIBRATIONS.parent, folder.parent.parent}
+    recordings = next((parent for parent in folder.parents if parent.name == "recordings"), None)
+    if recordings is not None:
+        data_roots.add(recordings.parent)
     paths = {ACTIVE_CALIBRATION.resolve(), *(root/"calibration.json" for root in data_roots)}
     for root in data_roots:
         if (root/"calibrations").is_dir():

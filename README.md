@@ -1,12 +1,79 @@
 # Robohand
 
-RealSense D405 × 3, D435 × 2, 4K UVC 웹캠 × 4(그리고 코드상으로는 MANUS 글러브, VIVE Tracker)를 **하나의 녹화 버튼과 하나의 시계**로 함께 기록하는 Windows용 손 동작 캡처 도구입니다.
+RealSense D405 × 3, D435 × 2, 4K UVC 웹캠 × 4(그리고 코드상으로는 MANUS 글러브, VIVE Tracker)를 **하나의 녹화 버튼과 하나의 시계**로 함께 기록하는 Windows용 손 동작 캡처 도구입니다. 저장된 데이터의 3D 재생은 **Linux 서버의 브라우저 뷰어**에서도 지원합니다.
 
 | 도구 | 실행 | 하는 일 |
 | --- | --- | --- |
 | **Camera Studio** | `Camera Studio.cmd` | D405 / D435 / 4K RGB 미리보기(탭 전환)와 동시 녹화, D405 외부 보정 |
 | **Depth Replay 3D** | `Depth Replay 3D.cmd` | 녹화 재생. 세 카메라의 포인트클라우드를 보드 좌표계에 겹치고, 글러브 3D 손 골격을 함께 표시 |
 | **Tracker Studio** | `Tracker Studio.cmd` | VIVE Tracker 페어링, 베이스스테이션 보정, 트래커 단독 기록(웹 UI). [자세히](tracker_studio/README.md) |
+
+## Linux 서버에서 녹화 3D 재생
+
+Python 3.10 이상이 필요합니다. 이 서버에서는 Ubuntu 22.04 / Python 3.11로 검증했습니다.
+서버에 X11, Qt, OpenGL 디스플레이, CUDA, RealSense 카메라, MANUS SDK를 설치할 필요가 없습니다.
+서버가 CPU에서 16비트 원본 깊이를 복원하고, 접속한 브라우저가 WebGL로 3D를 그립니다.
+Windows용 `requirements.txt` 대신 **`requirements-replay.txt`**를 사용하세요.
+
+```bash
+./setup.sh
+.venv/bin/python -m robohand.tools.download_data
+./replay.sh
+```
+
+디스플레이가 없는 Linux에서는 `.venv/bin/python -m robohand`도 같은 웹 뷰어를 실행합니다.
+
+다운로드 명령은 기본적으로 공개 데이터셋의 현재 리비전 전체를 `data/`에 저장합니다.
+`--include`를 반복하면 필요한 녹화와 보정 파일만 받을 수 있습니다.
+[Ever2after/robohand-data](https://huggingface.co/datasets/Ever2after/robohand-data)
+
+```bash
+.venv/bin/python -m robohand.tools.download_data \
+  --include 'recordings/20261117_143843_991204/*' \
+  --include 'calibrations/*/calibration.json'
+```
+
+다운로드는 중단 후 재실행할 수 있으며, 파일 크기와 LFS SHA256을 검증한 뒤
+정확한 데이터셋 revision을 `data/download_manifest.json`에 남깁니다.
+이 서버에서는 HTTP 전송을 기본으로 사용합니다. Hub/Xet 전송은 `--transport hub`로 선택할 수 있습니다.
+다른 데이터 경로는 실행 전에 `export ROBOHAND_DATA=/path/to/robohand-data`로 지정합니다.
+
+서버는 기본적으로 `127.0.0.1:8765`에서 실행됩니다. **접속할 PC**에서 다음 터널을 열고
+브라우저로 `http://localhost:8765`에 접속하세요. `<사용자>@<서버>`를 실제 SSH 접속 정보로 바꿉니다.
+
+```bash
+ssh -N -L 8765:127.0.0.1:8765 <사용자>@<서버>
+```
+
+이미 포트를 전달하는 개발 환경에서는 8765 포트를 전달하면 됩니다.
+내부망에서 직접 접속하려면 `./replay.sh --host 0.0.0.0 --port 8765`로 실행합니다.
+뷰어는 인증 기능이 없으므로 SSH 터널이나 접근 제어가 있는 내부망에서 사용하세요.
+특정 세션만 열려면 `./replay.sh data/recordings/20261117_143843_991204`로 실행합니다.
+
+- 상단에서 녹화를 선택하고 카메라 3대의 원본 깊이 포인트클라우드를 보드 좌표계에 겹쳐 재생합니다.
+- 재생·일시정지, 프레임 이동, 타임라인 탐색, 0.25–2배속, 컬러/깊이/카메라별 색상, 점 간격·크기를 지원합니다.
+- 각 카메라의 녹화 당시 깊이 범위를 기본으로 사용합니다. 체크박스로 공통 범위를 적용할 수 있습니다.
+- 녹화 폴더의 `analysis/`에 SAM 3D·MHR 피팅 결과가 있으면 상단의 분석 선택 메뉴에서 결과를 엽니다.
+  물체와 손 메시를 포인트클라우드와 같은 좌표계에서 돌려보고, 카메라별 피팅 비교 이미지를 확인할 수 있습니다.
+  **추정 프레임만 재생**을 켜면 피팅 결과가 있는 프레임을 순서대로 재생합니다.
+- `manus.jsonl`이 있는 녹화는 영상 시각과 100 ms 이내의 가장 가까운 손 골격을 별도 패널에 표시합니다.
+  손은 손목 기준 좌표로 표시하며, 카메라 좌표계와 글러브 사이의 미구현 정렬을 가정하지 않습니다.
+- three.js와 UI 자원은 저장소에 포함된 파일을 사용하므로 재생 중 외부 CDN 연결이 필요하지 않습니다.
+
+다운로드 후 데이터 검증과 회귀 테스트:
+
+```bash
+# 카메라별 처음/중간/마지막 프레임, 보정 및 글러브 동기화 검사
+.venv/bin/python -m robohand.tools.verify_replay
+# 모든 컬러·원본 깊이 프레임을 끝까지 디코딩하고 프레임 수 검사
+.venv/bin/python -m robohand.tools.verify_replay --full-decode
+# 작은 무손실 테스트 영상으로 깊이 단위, 랜덤 탐색, 보정 및 HTTP 전송 검사
+.venv/bin/python -m pip install pytest
+.venv/bin/python -m pytest -q
+```
+
+검증 결과는 `data/replay_verification.json`, 서버 로그는 `data/logs/depth_web.log`에 저장됩니다.
+실시간 카메라 녹화·MANUS Core 연결·VIVE 장치 연결의 Linux 이식은 포함하지 않습니다.
 
 ## 준비물
 
@@ -269,4 +336,5 @@ tracker_studio/               # VIVE 웹 UI, survive_worker.py, 미리 빌드한
 - [libsurvive](https://github.com/collabora/libsurvive) (MIT): 수정한 Windows 빌드를 포함합니다. [빌드 안내](tracker_studio/vendor/libsurvive/README.md)
 - llvm-mingw 런타임 `libc++.dll`, `libunwind.dll` (Apache-2.0 WITH LLVM-exception)
 - [three.js](https://github.com/mrdoob/three.js) (MIT), [Inter](https://github.com/rsms/inter) 글꼴 (SIL OFL 1.1)
+- [Noto Sans KR](https://github.com/google/fonts/tree/main/ofl/notosanskr) 한글 UI 글꼴 서브셋 (SIL OFL 1.1)
 - MANUS SDK는 이 저장소에 포함되어 있지 않으며, 설치된 MANUS Core의 DLL을 사용합니다.
