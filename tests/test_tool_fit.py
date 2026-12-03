@@ -114,7 +114,7 @@ def test_tool_smoothing_is_symmetric_and_respects_hidden_gaps():
 def test_temporal_prediction_is_time_weighted_and_needs_both_sides():
     pytest.importorskip("mujoco")
     from scipy.spatial.transform import Rotation
-    from robohand.recon.fit_tool_motion import neighbour_prediction
+    from robohand.recon.instrument_common import neighbour_prediction
     from robohand.recon.tool_silhouettes import Pose
 
     poses = {2: Pose(np.zeros(3), Rotation.identity(), 0.), 8: Pose(np.array([.06, 0, 0]),
@@ -196,7 +196,7 @@ def test_spike_removal_drops_the_outlier_but_not_the_neighbours_it_pulls():
     from scipy.spatial.transform import Rotation
 
     from robohand.recon.tool_silhouettes import Pose
-    from robohand.recon.track_instruments import drop_spikes
+    from robohand.recon.instrument_common import drop_spikes
 
     times = np.arange(10) / 15
     poses = {i: Pose(np.array([.01 * i, 0., 0.]), Rotation.identity(), 0.) for i in range(10)}
@@ -282,7 +282,7 @@ def test_an_instrument_is_held_or_lies_on_the_table():
     from scipy.spatial.transform import Rotation
 
     from robohand.recon.tool_silhouettes import Pose, instrument_geometry
-    from robohand.recon.track_instruments import supported
+    from robohand.recon.instrument_common import supported
 
     model = instrument_geometry("forceps", .18)
     no_hands = SimpleNamespace(vertices=np.full((1, 2, 4, 3), np.nan))

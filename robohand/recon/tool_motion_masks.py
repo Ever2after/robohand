@@ -10,29 +10,7 @@ import cv2
 import numpy as np
 
 from ..motion.segmentation import Sam31VideoSegmenter
-
-
-def mask_prompt(mask, offset_px=11):
-    """Select interior positives along the visible tool and background negatives ``offset_px`` to either side."""
-    y, x = np.nonzero(mask)
-    if len(x) < 40:
-        return None
-    xy = np.column_stack((x, y))
-    center = xy.mean(axis=0)
-    _, axes = np.linalg.eigh(np.cov(xy.T))
-    along = (xy - center) @ axes[:, 1]
-    lo, hi = np.percentile(along, [10, 90])
-    distance = cv2.distanceTransform(mask.astype(np.uint8), cv2.DIST_L2, 3)
-    positives = [xy[np.argmax(distance[y, x] - .65 * np.abs(along - target))]
-                 for target in np.linspace(lo, hi, 4)]
-    negative = []
-    for point in positives[::2]:
-        for sign in (-1, 1):
-            p = np.rint(point + sign * offset_px * axes[:, 0]).astype(int)
-            if (0 <= p).all() and (p < mask.shape[::-1]).all() and not mask[p[1], p[0]]:
-                negative.append(p)
-    return ((np.asarray(positives + negative) / mask.shape[::-1]).tolist(),
-            [1] * len(positives) + [0] * len(negative))
+from .instrument_common import mask_prompt
 
 
 def mask_predictions(model, folder, batches, curated, reviewed, hand_path=None):

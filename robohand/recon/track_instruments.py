@@ -43,14 +43,14 @@ from scipy.spatial import cKDTree
 from scipy.spatial.transform import Rotation
 
 from . import fit_tool_motion
-from .fit_tool_motion import neighbour_prediction, supporting_views, temporal_passes, view_evidence
+from .fit_tool_motion import temporal_passes
+from .instrument_catalog import INSTRUMENTS
+from .instrument_common import (FLAT_NORMAL, Hands, camera_ray, drop_spikes, mask_prompt, reference_points, skin,
+                                supported, supporting_views, view_evidence)
 from .session import Session
 from .tool_motion_frames import extract
-from .tool_motion_masks import mask_prompt
 from .tool_silhouettes import MaskView, Pose, cost, fit_pose, instrument_geometry, interpolate, pose_at
 
-LENGTHS = {"needle_holder": .178, "forceps": .18}
-HOLD_DISTANCE = .02            # m between the hand mesh and the instrument while it is held
 MODEL = None
 
 
@@ -143,60 +143,7 @@ def crop_frames(folder, roi, crop, indices):
     return images
 
 
-# ---------------------------------------------------------------- hands
-class Hands:
-    def __init__(self, path):
-        with np.load(path, allow_pickle=False) as file:
-            self.times = file["times"]
-            self.vertices = file["mano_vertices"].astype(float)
-            self.faces = file["mano_faces"]
-            self.palms = file["palm_rotation"].astype(float)
-        self.masks = {}
-
-    def center(self, index, side):
-        v = self.vertices[index, side]
-        return v.mean(axis=0) if np.isfinite(v).all() else None
-
-    def mask(self, camera, crop, index, shape):
-        key = (camera.name, index, tuple(crop["origin"]), tuple(crop["scale"]), shape)
-        if key not in self.masks:
-            self.masks[key] = self._mask(camera, crop, index, shape)
-        return self.masks[key]
-
-    def _mask(self, camera, crop, index, shape):
-        out = np.zeros(shape, np.uint8)
-        origin, scale = np.asarray(crop["origin"]), np.asarray(crop["scale"])
-        for side in range(2):
-            v = self.vertices[index, side]
-            if not np.isfinite(v).all():
-                continue
-            pixels = np.rint((camera.project(v) - origin) * scale * 16).astype(np.int32)
-            for triangle in pixels[self.faces[side]]:
-                cv2.fillConvexPoly(out, triangle, 1, shift=4)
-        return out.astype(bool)
-
-    def holder(self, model, pose, index):
-        """The hand whose mesh comes within HOLD_DISTANCE of the instrument at ``index``, or None."""
-        tool = model.world_vertices(pose)
-        distances = [cKDTree(v).query(tool)[0].min() if np.isfinite(v := self.vertices[index, side]).all() else np.inf
-                     for side in range(2)]
-        side = int(np.argmin(distances))
-        return side if distances[side] < HOLD_DISTANCE else None
-
-    def carry(self, pose, side, start, index):
-        """``pose`` moved rigidly with hand ``side`` from frame ``start`` to frame ``index``."""
-        a, b = self.center(start, side), self.center(index, side)
-        if a is None or b is None or not (np.isfinite(self.palms[start, side]).all()
-                                          and np.isfinite(self.palms[index, side]).all()):
-            return None
-        relative = Rotation.from_matrix(self.palms[index, side]) * Rotation.from_matrix(self.palms[start, side]).inv()
-        return Pose(b + relative.apply(pose.position - a), relative * pose.rotation, pose.opening)
-
-
 # ---------------------------------------------------------------- masks
-SKIN = dict(red_blue=25, red_green=7)
-
-
 def min_area(px_per_cm):
     """Smallest instrument mask worth using: 0.24 cm^2 (40 px at the 13 px/cm of the old fixed crops)."""
     return max(40, int(.24 * px_per_cm ** 2))
@@ -204,8 +151,7 @@ def min_area(px_per_cm):
 
 def clean_mask(mask, image, expected, px_per_cm):
     """Drop skin and silicone pixels and keep components that lie mostly within 0.8 cm of the expected silhouette."""
-    blue, green, red = image.astype(np.int16).transpose(2, 0, 1)
-    keep = mask & ~((red - blue > SKIN["red_blue"]) & (red - green > SKIN["red_green"]))
+    keep = mask & ~skin(image)
     reach = 2 * int(round(.8 * px_per_cm)) + 1
     near = cv2.dilate(expected.astype(np.uint8), np.ones((reach, reach), np.uint8)).astype(bool) \
         if expected.any() else np.ones_like(keep)
@@ -302,28 +248,6 @@ def resting(history):
 
 
 # ---------------------------------------------------------------- propagation
-SUPPORT_HAND_M = .04           # an instrument this close to a hand mesh may be held by it ...
-SUPPORT_TABLE_M = .04          # ... else it must lie on the table: lowest point this close to the board plane
-WORK_VOLUME = np.array([[-.25, .55], [-.45, .25], [-.03, .45]])   # m, board frame (x, y, z): where instruments go
-
-
-def in_work_volume(vertices):
-    return not ((vertices < WORK_VOLUME[:, 0]) | (vertices > WORK_VOLUME[:, 1])).any()
-
-
-def supported(model, hands, pose, index):
-    """Whether ``pose`` is physically possible at frame ``index``: inside WORK_VOLUME, and held (a hand mesh
-    within SUPPORT_HAND_M) or lying on the table (lowest point within SUPPORT_TABLE_M of the board plane).
-    An instrument does not float: a fit in mid-air with no hand near it matched something else."""
-    vertices = model.world_vertices(pose)
-    if not in_work_volume(vertices):
-        return False
-    if vertices[:, 2].min() < SUPPORT_TABLE_M:
-        return True
-    return any(np.isfinite(hand := hands.vertices[index, side]).all()
-               and cKDTree(hand).query(vertices)[0].min() < SUPPORT_HAND_M for side in range(2))
-
-
 def propagate(sam, pool, session, layout, frames_dir, hands, model, start_pose, order, batch, workdir, log):
     """Track along ``order`` (sampled frame indices, first one at ``start_pose``). Returns {index: (pose, views, loss)}.
 
@@ -436,33 +360,6 @@ def propagate(sam, pool, session, layout, frames_dir, hands, model, start_pose, 
     return results
 
 
-SPIKE_MM = 80.                 # departure of either end from the neighbours' interpolation that marks a wrong fit
-
-
-def drop_spikes(estimates, times, length):
-    """Remove fits whose ends (origin and the point ``length`` along the axis) leave the path of their fitted
-    neighbours by more than SPIKE_MM: a mask on the wrong object in a frame or two. A turn about the
-    instrument's own axis moves neither end. Worst first, so a spike does not condemn the neighbours it pulls
-    along. Returns the removed indices."""
-    def ends(pose):
-        return np.stack((pose.position, pose.position + length * pose.rotation.as_matrix()[:, 0]))
-
-    removed = []
-    while True:
-        worst, score = None, SPIKE_MM
-        for index in estimates:
-            prior = neighbour_prediction(estimates, times, index)
-            if prior is None:
-                continue
-            moved = 1000 * np.linalg.norm(ends(estimates[index]) - ends(prior), axis=1).max()
-            if moved > score:
-                worst, score = index, moved
-        if worst is None:
-            return removed
-        del estimates[worst]
-        removed.append(worst)
-
-
 HELD_GAP = 60                  # frames (2 s at 30 fps) a held instrument may be carried through untracked
 
 
@@ -514,25 +411,6 @@ def finalize(estimates, hands, model, offset, max_gap, step, frames):
         if index + 1 < frames and hands.holder(model, pose, index + 1) is None:
             rows.append(pose.anchor(index + 1, "static_park", offset))
     return rows
-
-
-FLAT_NORMAL = {"needle_holder": (0., 0., 1.), "forceps": (0., 1., 0.), "scalpel_handle": (0., 0., 1.), "retractor": (0., 0., 1.), "scissors": (0., 0., 1.)}
-
-
-def reference_points(name, model, length):
-    """Model-frame points that annotations name: (back, tip) at zero opening."""
-    model.world_vertices(Pose(np.zeros(3), Rotation.identity(), 0.))
-    site = {model.model.site(i).name: model.data.site_xpos[i].copy() for i in range(model.model.nsite)}
-    if name in ("needle_holder", "scissors"):
-        return (site["ring_a"] + site["ring_b"]) / 2, (site["tip_a"] + site["tip_b"]) / 2
-    if name == "forceps":
-        return np.zeros(3), (site["tip_a"] + site["tip_b"]) / 2
-    return np.zeros(3), np.array([length, 0., 0.])
-
-
-def camera_ray(camera, uv):
-    direction = camera.R.T @ np.r_[camera.normalize(np.asarray(uv, float)[None])[0], 1.]
-    return camera.center, direction / np.linalg.norm(direction)
 
 
 def least_squares_point(rays, planes):
@@ -596,7 +474,7 @@ def track_tool(args):
     times = np.asarray(layout["times"])
     if hands.times.shape != times.shape or not np.allclose(hands.times, times, atol=1e-6, rtol=0):
         raise ValueError("The hand track and the layout use different timelines")
-    length = tracks["tools"][args.tool].get("length_m") or LENGTHS[args.tool]
+    length = tracks["tools"][args.tool].get("length_m") or INSTRUMENTS[args.tool].length_m
     model = instrument_geometry(args.tool, length)
     anchors = []
     for anchor_time in args.anchor_time:

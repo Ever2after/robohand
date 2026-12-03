@@ -10,7 +10,6 @@ HOOK_M = .010            # each bent end, at right angles to the rod
 
 
 def mjcf(length_m: float = LENGTH_M) -> str:
-    rod = length_m - 2 * ROD_RADIUS_M
     return f"""
 <mujoco model="retractor">
   <compiler angle="radian"/>

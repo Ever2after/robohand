@@ -39,10 +39,14 @@ MANO = Path("data/models/wilor/mano_data/mano/MANO_RIGHT.pkl")
 PY = sys.executable
 
 
+def child_env(**extra):
+    """The environment of a step run as a child process: this one, with the repository importable and no progress
+    bars."""
+    return dict(os.environ, PYTHONPATH=os.environ.get("PYTHONPATH", "."), TQDM_DISABLE="1", **extra)
+
+
 def sh(*args, gpu=None):
-    env = dict(os.environ, PYTHONPATH=os.environ.get("PYTHONPATH", "."), TQDM_DISABLE="1")
-    if gpu is not None:
-        env["CUDA_VISIBLE_DEVICES"] = str(gpu)
+    env = child_env() if gpu is None else child_env(CUDA_VISIBLE_DEVICES=str(gpu))
     subprocess.run([PY, "-m", *map(str, args)], check=True, env=env)
 
 
@@ -122,9 +126,9 @@ def masks(work, gpus, folder="masks", extra=(), module="robohand.recon.instrumen
     procs = []
     for i, c in enumerate(todo):
         log = open(work / "logs" / f"{folder}-{c}.log", "w")
-        env = dict(os.environ, PYTHONPATH=os.environ.get("PYTHONPATH", "."), TQDM_DISABLE="1", OMP_NUM_THREADS="4")
         procs.append((c, subprocess.Popen([PY, "-m", module, str(work), c, *map(str, extra),
-                                           "--device", f"cuda:{gpus[i % len(gpus)]}"], stdout=log, stderr=subprocess.STDOUT, env=env)))
+                                           "--device", f"cuda:{gpus[i % len(gpus)]}"], stdout=log, stderr=subprocess.STDOUT,
+                                          env=child_env(OMP_NUM_THREADS="4"))))
     failed = [c for c, p in procs if p.wait() != 0]
     if failed:
         raise RuntimeError(f"{folder} failed for {failed}; see {work / 'logs'}")
@@ -149,8 +153,10 @@ def render(session, work, hands_path, video, gpu):
     layout = {"times": samples["times"], "camera_offsets": samples["camera_offsets"],
               "cameras": {c: {"native_roi": roi(cams[c])} for c in samples["cameras"] if c.startswith("rgb4k")}}
     (work / "layout.json").write_text(json.dumps(layout))
-    env = dict(os.environ, PYTHONPATH=".", MUJOCO_GL="egl", PYOPENGL_PLATFORM="egl", CUDA_VISIBLE_DEVICES=str(gpu),
-               LD_LIBRARY_PATH=f"{Path('data/runtime/root/usr/lib/x86_64-linux-gnu').resolve()}:{os.environ.get('LD_LIBRARY_PATH', '')}")
+    # EGL libraries unpacked under data/runtime on the GPU server, which has none installed
+    egl = Path("data/runtime/root/usr/lib/x86_64-linux-gnu").resolve()
+    env = child_env(MUJOCO_GL="egl", PYOPENGL_PLATFORM="egl", CUDA_VISIBLE_DEVICES=str(gpu),
+                    LD_LIBRARY_PATH=f"{egl}:{os.environ.get('LD_LIBRARY_PATH', '')}")
     subprocess.run([PY, "-m", "robohand.sim.replay_mano", str(hands_path), "--tools", str(work / "tracks-smoothed.json"),
                     "--webcam-session", str(session), "--webcam-layout", str(work / "layout.json"), "--webcam-cameras",
                     "rgb4k_1", "rgb4k_2", "rgb4k_3", "rgb4k_4", "--label", f"automatic instruments: {Path(session).name}",

@@ -29,13 +29,13 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
-from .fit_tool_motion import supporting_views, view_evidence
 from .instrument_catalog import INSTRUMENTS, PAD
+from .instrument_common import (FLAT_NORMAL, Hands, camera_ray, drop_spikes, iou, reference_points, skin,
+                                supported, supporting_views, view_evidence)
 from .instrument_masks import WINDOW
 from . import pad_track
 from .session import Session
 from .tool_silhouettes import MaskView, Pose, cost, fit_pose, instrument_geometry, interpolate
-from .track_instruments import FLAT_NORMAL, SKIN, Hands, camera_ray, drop_spikes, reference_points, supported
 
 STILL_IOU = .8         # masks this similar on consecutive samples: the instrument did not move
 KEYPOINTS = 12         # model vertices spread over the instrument; their mean displacement measures a change of pose
@@ -150,8 +150,7 @@ def views_of(name, k):
         m = mask(c, k, ti)
         if m.sum() < MIN_PX:
             continue
-        b, g, r = cv2.imread(str(CTX["work"] / "frames" / c / f"{k:05d}.jpg")).astype(np.int16).transpose(2, 0, 1)
-        m &= ~((r - b > SKIN["red_blue"]) & (r - g > SKIN["red_green"]))
+        m &= ~skin(cv2.imread(str(CTX["work"] / "frames" / c / f"{k:05d}.jpg")))
         if m.sum() < MIN_PX:
             continue
         crop = {"origin": list(d["origin"]), "scale": [d["scale"]] * 2, "padding_px": 40}
@@ -320,7 +319,7 @@ def object_scores(c):
             for o in range(len(objects)):
                 m = np.unpackbits(objects[o, k], axis=-1, count=d["shape"][1]).astype(bool)
                 if m.sum() >= MIN_PX:
-                    scores[k // WINDOW, o, j] += (m & projection).sum() / max(1, (m | projection).sum())
+                    scores[k // WINDOW, o, j] += iou(m, projection)
     return c, scores, seen
 
 

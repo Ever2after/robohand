@@ -27,9 +27,9 @@ from scipy.ndimage import gaussian_filter1d, median_filter
 from scipy.optimize import minimize
 from scipy.spatial.transform import Rotation
 
+from .instrument_common import Hands, camera_ray, iou
 from .session import Session
 from .tool_silhouettes import InstrumentGeometry, MaskView, Pose, cost
-from .track_instruments import Hands, camera_ray
 
 TEXT = ("orange rubber block", "salmon colored rectangle")    # "silicone pad" finds nothing
 FIND_SCORE = .4
@@ -78,14 +78,10 @@ class Finder:
                 found += [(m, s) for m, s in zip(masks, out["scores"].detach().float().cpu().numpy().ravel())
                           if m.sum() >= self.min_px]
         if previous is not None:
-            found = [(overlap_iou(m, previous), m) for m, _ in found]
+            found = [(iou(m, previous), m) for m, _ in found]
         else:
             found = [(s, m) for m, s in found if s >= FIND_SCORE]
         return max(found, key=lambda f: f[0])[1] if found else None
-
-
-def overlap_iou(a, b):
-    return (a & b).sum() / max(1, (a | b).sum())
 
 
 def masks(work, camera, device):
@@ -96,7 +92,7 @@ def masks(work, camera, device):
     previous, first = None, None
     for k in range(n):
         m = find(k, previous)
-        if m is not None and previous is not None and overlap_iou(m, previous) < LOST_IOU:
+        if m is not None and previous is not None and iou(m, previous) < LOST_IOU:
             m = find(k)                         # far from where it was: start afresh from the text alone
         if m is not None:
             out[k], previous = m, m

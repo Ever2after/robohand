@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from .instrument_catalog import INSTRUMENTS
-from .tool_motion_masks import mask_prompt
+from .instrument_common import mask_prompt
 from .vlm import find_instruments
 
 WINDOW = 16                    # samples per SAM 3.1 session (~2 s at 7.5 fps)
@@ -289,7 +289,7 @@ def repair(work, camera, device, session_dir, hands_path):
     SAM 3.1 tracks it to the window's end. Writes ``masks-repaired``."""
     from .session import Session
     from .tool_silhouettes import instrument_geometry, pose_at
-    from .track_instruments import Hands
+    from .instrument_common import Hands
     samples = json.loads((work / "samples.json").read_text())
     tracks = json.loads((work / "tracks-a.json").read_text())
     z = np.load(work / "masks-fused" / f"{camera}.npz")

@@ -20,12 +20,12 @@ import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from .instrument_common import neighbour_prediction, supporting_views, view_evidence
 from .tool_silhouettes import NeedleHolderGeometry, Pose, cost, fit_pose, interpolate, load_views, measure_pose, pose_at
 from .session import Session
 
 NAME = "needle_holder"
 MODEL = None
-NEIGHBOUR_FRAMES = 7          # farthest fitted neighbour used for the temporal prediction
 
 
 def hand_seed(anchors, index, hand_center, hand_rotation):
@@ -62,15 +62,6 @@ def initialize_worker():
     MODEL = NeedleHolderGeometry()
 
 
-def view_evidence(views, model, pose):
-    vertices = model.world_vertices(pose)
-    return {v.camera.name: v.measure(v.render(model, vertices), limit=45.) for v in views}
-
-
-def supporting_views(evidence):
-    return [name for name, (iou, rim) in evidence.items() if iou >= .12 and rim <= 20.]
-
-
 def optimize(task):
     model = MODEL
     scored = sorted(((cost(task.views, model, candidate), candidate) for candidate in task.seeds), key=lambda x: x[0])
@@ -90,15 +81,6 @@ def optimize(task):
     accepted = usable and loss <= 1.33 and baseline - loss >= .03 and len(supported) >= 4 and consistent
     return pose, {"index": task.index, "views": list(evidence), "supported_views": supported,
                   "baseline_loss": baseline, "refined_loss": loss, "accepted": bool(accepted)}
-
-
-def neighbour_prediction(poses, times, index):
-    """Time-weighted interpolation between the nearest fitted frames on both sides, or None at a run end."""
-    before = next((j for j in range(index - 1, index - 1 - NEIGHBOUR_FRAMES, -1) if j in poses), None)
-    after = next((j for j in range(index + 1, index + 1 + NEIGHBOUR_FRAMES) if j in poses), None)
-    if before is None or after is None:
-        return None
-    return interpolate(poses[before], poses[after], (times[index] - times[before]) / (times[after] - times[before]))
 
 
 @dataclass

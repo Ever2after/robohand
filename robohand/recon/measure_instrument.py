@@ -16,8 +16,8 @@ import cv2
 import numpy as np
 
 from .instrument_catalog import SCENE
+from .instrument_common import camera_ray
 from .session import Session
-from .track_instruments import camera_ray
 from .vlm import ask, parse_json
 
 

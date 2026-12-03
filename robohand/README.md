@@ -613,6 +613,7 @@ robohand/
 │  ├─ tool_silhouettes.py, smooth_tools.py                                                      # 기구 실루엣 피팅, 스무딩(공용)
 │  ├─ instruments.py, instrument_masks.py, instrument_fusion.py, pad_track.py                   # 자동 기구 추적(현재 기준 "l")
 │  ├─ instrument_catalog.py, vlm.py, measure_instrument.py                                      # 기구 목록, VLM, 새 기구 길이 측정
+│  ├─ instrument_common.py                                                                      # 기구 추적 공용(손 메시, 튐 제거, 물리 검사, 광선)
 │  ├─ track_instruments.py                                                                      # 앵커 전파 추적(이전 단계)
 │  ├─ fit_tool_motion.py, refine_tool_roll.py, tool_motion_frames.py, tool_motion_masks.py,
 │  │  ring_masks.py, refine_ring_masks.py                                                       # 7뷰 니들홀더 피팅(이전 단계)

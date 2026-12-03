@@ -1,5 +1,3 @@
-import json
-
 import numpy as np
 
 from robohand.recon import instrument_fusion, vlm
