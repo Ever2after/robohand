@@ -60,11 +60,12 @@ def run_camera(folder: str, name: str, result_file: str, threads: int, device: s
     from rtmlib import RTMPose
 
     model = RTMPose(HAND5, model_input_size=(256, 256), backend="onnxruntime", device=device)
-    prior, valid = joints_at(result, camera.times - offset)
-    n = len(camera.frames)
+    frames, times = data["frames"], data["times"]
+    prior, valid = joints_at(result, times - offset)
+    n = len(frames)
     guided = np.zeros((n, 2, 21, 3), np.float32)
     projected = np.full((n, 2, 21, 2), np.nan, np.float32)
-    wanted = {int(f): i for i, f in enumerate(camera.frames)}
+    wanted = {int(f): i for i, f in enumerate(frames)}
     started = time.time()
     for index, image in iter_frames(camera, wanted):
         row = wanted[index]

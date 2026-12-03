@@ -6,7 +6,9 @@
 | --- | --- | --- |
 | 캡처 | RealSense D405 × 3, D435 × 2, 4K 웹캠 × 4를 녹화 버튼 하나, PC 시계 하나로 함께 기록하고, ChArUco 보드 하나로 통합 보정합니다. 코드상으로는 MANUS 글러브와 VIVE 트래커도 기록합니다(Windows). | [robohand](robohand/README.md#camera-studio) |
 | 트래커 | VIVE Tracker 페어링, 베이스스테이션 보정, 트래커 단독 기록(웹 UI, Windows) | [tracker_studio](tracker_studio/README.md) |
+| 웹 재생 | D405 깊이 재생, VGGT-Omega를 사용한 RGB 카메라 정합 및 재생 | [Linux 뷰어](robohand/README.md#linux-서버에서-녹화-3d-재생), [VGGT-Omega](robohand/README.md#d405-3대와-rgb-4대의-웹-재생) |
 | 손 복원 | 녹화된 RGB 영상에서 양손 21개 키포인트를 보드 좌표계에 3D로 복원(macOS·Linux·Windows, CPU/GPU) | [robohand](robohand/README.md#다시점-손-복원-robohandrecon) |
+| RGB-D 피팅 | SAM 3D 물체 메시와 MHR 손 메시 생성·피팅 | [SAM 3D](robohand/README.md#sam-3d-생성과-rgb-d-피팅) |
 | 시뮬레이션 | 보드 좌표계 그대로의 MuJoCo 장면: Shadow Hand / DG-5F-M, 니들홀더, 패드 | [robohand](robohand/README.md#시뮬레이션-mujoco-real2sim) |
 
 기구 자세 추출과 로봇 손 리타겟은 아직 개발 중입니다.

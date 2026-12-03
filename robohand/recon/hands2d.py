@@ -106,17 +106,21 @@ def choose_operator(poses: np.ndarray, roi: np.ndarray) -> int:
     return choice
 
 
-def run_camera(folder: str, name: str, threads: int, force: bool = False, device: str = "cpu") -> str:
+def run_camera(folder: str, name: str, threads: int, force: bool = False, device: str = "cpu", time_range=None) -> str:
     session = Session(folder)
     camera = session.cameras[name]
     out = session.recon / f"hands2d_{name}.npz"
+    frames, times = camera.samples(time_range)
     if out.exists() and not force:
+        with np.load(out) as saved:
+            if not np.array_equal(saved["frames"], frames):
+                raise ValueError(f"{name}: cached frame range differs; use --force to replace it")
         return f"{name}: exists"
     detector = Detector(threads, device)
     box = camera.project(session.workspace_box())
     roi = np.array([*box.min(0), *box.max(0)])
-    wanted = {int(f): i for i, f in enumerate(camera.frames)}
-    n = len(camera.frames)
+    wanted = {int(f): i for i, f in enumerate(frames)}
+    n = len(frames)
     wholebody = np.zeros((n, 2, 21, 3), np.float32)
     hand5 = np.zeros((n, 2, 21, 3), np.float32)
     body = np.zeros((n, 23, 3), np.float32)
@@ -141,7 +145,7 @@ def run_camera(folder: str, name: str, threads: int, force: bool = False, device
                 hand5[row, side] = refined
         if count % 200 == 0:
             print(f"{name}: {count}/{n} frames, {(time.time() - started) / (count + 1):.2f} s/frame", flush=True)
-    np.savez_compressed(out, frames=camera.frames, times=camera.times, wholebody=wholebody,
+    np.savez_compressed(out, frames=frames, times=times, wholebody=wholebody,
                         hand5=hand5, body=body, person=person)
     return f"{name}: {n} frames in {time.time() - started:.0f} s -> {out}"
 
@@ -158,9 +162,10 @@ def main():
     parser.add_argument("--threads", type=int, default=3, help="ONNX Runtime threads per worker")
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--device", default="cpu", help="cpu or cuda (needs onnxruntime-gpu)")
+    parser.add_argument("--time-range", type=float, nargs=2, metavar=("START", "END"))
     args = parser.parse_args()
     names = args.cameras or list(Session(args.session).cameras)
-    jobs = [(str(Path(args.session).resolve()), name, args.threads, args.force, args.device) for name in names]
+    jobs = [(str(Path(args.session).resolve()), name, args.threads, args.force, args.device, args.time_range) for name in names]
     if args.workers <= 1:
         for job in jobs:
             print(_job(job), flush=True)

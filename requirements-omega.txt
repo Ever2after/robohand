@@ -1,0 +1,5 @@
+# Headless recording extraction, registration and static web export.
+numpy>=1.24
+opencv-python-headless>=4.10
+Pillow>=10
+imageio-ffmpeg>=0.5

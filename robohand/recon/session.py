@@ -64,9 +64,21 @@ class Camera:
         """Distorted pixels (..., 2) -> undistorted normalized image coordinates (..., 2)."""
         uv = np.asarray(uv, float)
         flat = np.ascontiguousarray(uv.reshape(-1, 1, 2))
-        out = cv2.undistortPoints(flat, self.K, self.dist,
-                                  criteria=(cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 20, 1e-9))
+        criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 20, 1e-9)
+        out = cv2.undistortPointsIter(flat, self.K, self.dist, None, None, criteria)
         return out.reshape(uv.shape)
+
+    def samples(self, time_range=None):
+        """Original video frame indices and timestamps within an optional host-time interval."""
+        if time_range is None:
+            return self.frames, self.times
+        begin, end = time_range
+        if not np.isfinite([begin, end]).all() or not 0 <= begin < end:
+            raise ValueError("Expected 0 <= start < end for --time-range")
+        keep = (self.times >= begin) & (self.times < end)
+        if keep.sum() < 2:
+            raise ValueError(f"{self.name}: fewer than two frames in --time-range")
+        return self.frames[keep], self.times[keep]
 
     def frames_at(self, times: np.ndarray) -> np.ndarray:
         """Nearest stored frame (position in ``frames``) for each corrected time."""

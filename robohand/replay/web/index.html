@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Robohand · Depth Replay 3D</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+  <header><div><strong>ROBOHAND</strong><span>DEPTH REPLAY 3D</span></div><select id="session" aria-label="녹화 선택"></select><span id="badge">불러오는 중</span></header>
+  <main>
+    <aside>
+      <h1>녹화 재생</h1>
+      <p id="calibration"></p>
+      <fieldset><legend>카메라</legend><div id="cameras"></div></fieldset>
+      <label>포인트 색상<select id="color"><option value="rgb">실제 컬러</option><option value="depth">깊이 색상</option><option value="camera">카메라별 색상</option></select></label>
+      <label>포인트 간격<select id="stride"><option value="2">2 px · 정밀</option><option value="4" selected>4 px · 기본</option><option value="8">8 px · 빠르게</option><option value="1">1 px · 전체</option></select></label>
+      <label>점 크기<input id="size" type="range" min="1" max="6" step="0.5" value="2"></label>
+      <label class="check"><input type="checkbox" id="range">모든 카메라에 깊이 범위 적용</label>
+      <div class="bounds"><label>가까움 · mm<input id="near" type="number" min="1" max="9999" value="70" disabled></label><label>멀어짐 · mm<input id="far" type="number" min="2" max="10000" value="2000" disabled></label></div>
+      <p class="hint">기본값은 각 카메라에 기록된 깊이 범위입니다.</p>
+      <label class="check"><input id="clean" type="checkbox" checked>깊이 경계 정리</label>
+      <label class="check"><input id="grid" type="checkbox" checked>보드와 좌표축</label>
+      <button id="fit">화면에 맞추기</button>
+      <fieldset id="analysis-controls" hidden>
+        <legend>손 · 물체 모델 비교</legend>
+        <label>추정 결과<select id="analysis"></select></label>
+        <p id="analysis-source" class="hint"></p>
+        <label class="check"><input type="checkbox" id="show-cloud" checked>원본 깊이 포인트클라우드</label>
+        <label class="check"><input type="checkbox" id="show-hand-model" checked>손 모델 · MANO / MHR</label>
+        <label class="check"><input type="checkbox" id="show-object-model" checked>물체 모델</label>
+        <label class="check"><input type="checkbox" id="wireframe">모델 와이어프레임</label>
+        <label>모델 불투명도<input id="opacity" type="range" min="0.1" max="1" step="0.05" value="0.55"></label>
+        <label class="check"><input type="checkbox" id="play-fitted">추정 프레임만 재생</label>
+        <div class="analysis-steps"><button id="previous-fit">← 추정</button><button id="next-fit">추정 →</button></div>
+        <label>비교할 모델<select id="compare-target"></select></label>
+        <p id="fit-metrics" class="hint"></p>
+      </fieldset>
+      <div id="stats" aria-live="polite"></div>
+      <p class="hint">드래그 회전 · 오른쪽 드래그 이동 · 휠 확대<br>Space 재생 · ← / → 한 프레임</p>
+    </aside>
+    <section id="viewport" aria-label="3D 포인트클라우드"><div id="message" role="status">녹화를 불러오는 중입니다.</div></section>
+    <section id="glove-panel" hidden><h2>MANUS · 손 골격</h2><div id="glove-view"></div><p id="glove-status"></p><p class="hint">손목 기준 좌표 · 영상 시각에 동기화</p></section>
+  </main>
+  <footer>
+    <button id="play" disabled>▶ 재생</button><button id="previous" aria-label="이전 프레임">←</button><button id="next" aria-label="다음 프레임">→</button>
+    <input id="timeline" type="range" min="0" max="0" value="0" aria-label="재생 위치">
+    <label class="frame-label"><input id="frame" type="number" min="1" value="1" aria-label="프레임 번호"><span id="total"></span></label>
+    <span id="time">0.000 s</span><select id="speed" aria-label="재생 속도"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
+    <button id="show-comparisons" type="button" hidden>뷰별 오차 보기</button>
+  </footer>
+  <section id="comparisons" hidden aria-labelledby="comparison-title">
+    <div class="comparison-heading">
+      <h2 id="comparison-title">카메라별 투영 오차</h2>
+      <label for="comparison-view">표시
+        <select id="comparison-view"><option value="overlay">RGB 투영</option><option value="residual">깊이 오차</option></select>
+      </label>
+    </div>
+    <div class="comparison-legend" id="projection-legend" hidden>
+      <span><i class="observed"></i>SAM 관측 윤곽</span>
+      <span><i class="projected"></i>모델 투영 윤곽</span>
+      <span><i class="coincident"></i>일치한 윤곽</span>
+      <span><i class="reprojection"></i>모델점 → 관측점</span>
+    </div>
+    <div class="comparison-legend" id="depth-legend" hidden>
+      <span>0</span><i class="depth-scale"></i><span>30+ mm</span><span class="hint">검정 · 비교 데이터 없음</span>
+    </div>
+    <div id="comparison-cameras"></div>
+  </section>
+  <section id="previews" aria-label="카메라별 컬러와 깊이 미리보기"></section>
+  <dialog id="comparison-zoom" aria-labelledby="zoom-title">
+    <div class="comparison-heading"><h2 id="zoom-title"></h2><form method="dialog"><button aria-label="닫기">닫기</button></form></div>
+    <img id="zoom-image" alt="">
+  </dialog>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

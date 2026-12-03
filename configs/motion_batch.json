@@ -1,0 +1,11 @@
+{
+  "refinement": {
+    "run": "sam31_sam3d_mhr_rgbd_v3",
+    "hand_image_checkpoint": "data/models/sam3/sam3.pt"
+  },
+  "sessions": [
+    {"order_from_latest": 1, "id": "20261117_144553_427534", "config": "configs/motion_latest.json"},
+    {"order_from_latest": 4, "id": "20261117_142147_402231", "config": "configs/motion_fourth.json"},
+    {"order_from_latest": 6, "id": "20261117_134147_822622", "config": "configs/motion_earliest.json"}
+  ]
+}

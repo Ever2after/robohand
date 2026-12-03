@@ -13,15 +13,7 @@ import cv2
 import numpy as np
 import pyrealsense2 as rs
 
-
-def make_lut():
-    stops = np.array([[255, 225, 120], [255, 122, 82], [192, 67, 172],
-                      [87, 82, 205], [56, 153, 224], [64, 218, 213]])
-    return np.stack([np.interp(np.linspace(0, 5, 256), np.arange(6), stops[:, k])
-                     for k in range(3)], axis=1).astype(np.uint8)
-
-
-LUT = make_lut()
+from ..depth import LUT, make_lut
 
 
 COLORMAP = LUT.reshape(256, 1, 3)

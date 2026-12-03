@@ -11,11 +11,11 @@ import threading
 
 import cv2
 import numpy as np
-import pyrealsense2 as rs
 
-from ..cameras.d405 import LUT
+from ..depth import LUT
 from ..paths import ACTIVE_CALIBRATION, CALIBRATIONS, RECORDINGS
 from ..settings import read_settings
+from .geometry import camera_rays
 
 SESSION_CALIBRATION = "calibration.json"   # snapshot written next to session.json at record start
 CALIBRATION_ORIGINS = {
@@ -70,7 +70,7 @@ def session_calibration(folder, manifest):
     Returns (calibration, origin, path); origin is a CALIBRATION_ORIGINS key or None.
     1. the snapshot stored in the recording folder;
     2. older recordings: the newest calibration created before the session started,
-       searched in this data root and next to the recording (…/recordings/<session> → …/calibrations);
+       searched in the configured data root and alongside the recordings directory;
     3. the currently active calibration, flagged as possibly wrong."""
     folder = Path(folder).resolve()
     serials ={info.get("serial") for info in manifest.get("devices", {}).values()} - {None}
@@ -79,6 +79,9 @@ def session_calibration(folder, manifest):
         return stored, "session", folder/SESSION_CALIBRATION
     started = _moment(manifest.get("started_at"))
     data_roots = {CALIBRATIONS.parent, folder.parent.parent}
+    recordings = next((parent for parent in folder.parents if parent.name == "recordings"), None)
+    if recordings is not None:
+        data_roots.add(recordings.parent)
     paths = {ACTIVE_CALIBRATION.resolve(), *(root/"calibration.json" for root in data_roots)}
     for root in data_roots:
         if (root/"calibrations").is_dir():
@@ -98,21 +101,6 @@ def session_calibration(folder, manifest):
     if _usable(active, serials):
         return active, "active", ACTIVE_CALIBRATION
     return None, None, None
-
-
-def camera_rays(intrinsics):
-    """Use the SDK's calibrated inverse distortion, with axial depth=1 meter."""
-    intr = rs.intrinsics()
-    for key in ("width", "height", "fx", "fy", "ppx", "ppy"):
-        setattr(intr, key, intrinsics[key])
-    model_name = intrinsics.get("model", "distortion.none").split(".")[-1]
-    if model_name == "modified_brown_conrady":
-        raise ValueError("이 보정 모델은 직접 역투영을 지원하지 않습니다.")
-    intr.model = getattr(rs.distortion, model_name)
-    intr.coeffs = intrinsics.get("coeffs", [0.0]*5)
-    points = [rs.rs2_deproject_pixel_to_point(intr, [x,y], 1.0)
-              for y in range(intr.height) for x in range(intr.width)]
-    return np.asarray(points, dtype=np.float32).reshape(intr.height, intr.width, 3)
 
 
 class PaletteInverse:
@@ -214,10 +202,11 @@ class DepthSequence:
 
     def _read(self, key, path, index, raw=False):
         if key not in self.caps:
+            # Large servers otherwise create a decoder thread per CPU per track.
+            params = [cv2.CAP_PROP_N_THREADS, 1]
             if raw:
-                cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_CONVERT_RGB,0])
-            else:
-                cap = cv2.VideoCapture(str(path))
+                params += [cv2.CAP_PROP_CONVERT_RGB, 0]
+            cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, params)
             if not cap.isOpened():
                 raise OSError(f"영상을 열 수 없습니다: {path.name}")
             self.caps[key] = cap
@@ -235,6 +224,10 @@ class DepthSequence:
         return cv2.cvtColor(image,cv2.COLOR_BGR2RGB)
 
     def load(self, index, stride=2, near=.07, far=.5, clean=True):
+        if not 0 < near < far or not np.isfinite([near, far]).all():
+            raise ValueError("깊이 범위는 0 < 가까움 < 멀어짐 순서로 입력하세요.")
+        if not isinstance(stride, int) or not 1 <= stride <= 16:
+            raise ValueError("포인트 간격은 1–16 사이 정수여야 합니다.")
         index = max(0,min(self.count-1,int(index)))
         key=(index,stride,float(near),float(far),clean)
         with self.lock:

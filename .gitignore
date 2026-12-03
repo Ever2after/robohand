@@ -2,6 +2,10 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-motion/
+.venv-sam3d/
+.venv-wilor/
+/third_party/
 *.egg-info/
 
 # Session data, user settings and logs (see README: DATA_ROOT)
@@ -17,3 +21,4 @@ __pycache__/
 .idea/
 Thumbs.db
 desktop.ini
+MUJOCO_LOG.TXT
