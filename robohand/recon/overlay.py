@@ -82,10 +82,10 @@ def _detections(session, result, observations, k):
 
 
 def load_observations_for(session, result):
-    from robohand.recon.hands3d import Observations
+    from robohand.recon.hands3d import Observations, observations_path
     observations = []
     for name, source in zip(result["cameras"], result["sources"]):
-        data = dict(np.load(session.recon / f"hands2d_{name}.npz"))
+        data = dict(np.load(observations_path(session, name, source)))
         observations.append(Observations(session.cameras[str(name)], data, str(source)))
     return observations
 

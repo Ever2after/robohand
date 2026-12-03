@@ -37,13 +37,25 @@ class PadSpec:
     tray_width: float = 85.0
     tray_wall: float = 1.5         # not measured
     center: tuple = (108.5, -77.5)  # board centre until the pad is registered from the cameras
+    yaw_rad: float = 0.
 
 
-def _base_xml(pad: PadSpec, hand_root: str) -> str:
+def _base_xml(pad: PadSpec, hand_root: str | None = None) -> str:
     mm = 1e-3
     cx, cy = pad.center[0] * mm, pad.center[1] * mm
     tl, tw, tt = pad.tray_length / 2 * mm, pad.tray_width / 2 * mm, pad.tray_wall / 2 * mm
     h = pad.thickness / 2 * mm
+    instrument_camera = ""
+    hand_target = ""
+    hand_follow = ""
+    if hand_root is not None:
+        instrument_camera = '<camera name="instrument" mode="targetbody" target="nh_needle_holder" pos="0.16 -0.06 0.16"/>'
+        hand_target = '<body name="hand_target" mocap="true"/>'
+        hand_follow = f"""
+  <equality>
+    <!-- Resolved after the hand is attached, with both bodies at the origin in qpos0. -->
+    <weld name="hand_follow" body1="hand_{hand_root}" body2="hand_target" solref="0.02 1"/>
+  </equality>"""
     return f"""
 <mujoco model="suturing_workspace">
   <compiler angle="radian"/>
@@ -61,23 +73,25 @@ def _base_xml(pad: PadSpec, hand_root: str) -> str:
     <light pos="0.1 -0.3 0.8" dir="0 0.3 -1" diffuse="0.8 0.8 0.8"/>
     <light pos="-0.4 0.2 0.6" dir="0.5 -0.2 -1" diffuse="0.3 0.3 0.3" castshadow="false"/>
     <camera name="overview" mode="targetbody" target="pad" pos="0.45 -0.42 0.42"/>
-    <camera name="instrument" mode="targetbody" target="nh_needle_holder" pos="0.16 -0.06 0.16"/>
+    {instrument_camera}
     <geom name="table" type="box" pos="0.1 -0.08 -0.01" size="0.6 0.4 0.01" material="table"/>
     <geom name="board" type="box" pos="{BOARD[0] / 2:.4f} {-BOARD[1] / 2:.4f} 0.0002"
           size="{BOARD[0] / 2:.4f} {BOARD[1] / 2:.4f} 0.0002" material="board" contype="0" conaffinity="0"/>
-    <body name="pad" pos="{cx:.4f} {cy:.4f} 0">
+    <body name="pad" pos="{cx:.4f} {cy:.4f} 0" euler="0 0 {pad.yaw_rad:.6f}">
       <geom name="tray_floor" type="box" pos="0 0 {tt:.4f}" size="{tl:.4f} {tw:.4f} {tt:.4f}" material="tray"/>
       <geom name="pad" type="box" pos="0 0 {2 * tt + h:.4f}" size="{pad.length / 2 * mm:.4f} {pad.width / 2 * mm:.4f} {h:.4f}"
             material="silicone" friction="1.2 0.01 0.0002"/>
       <site name="pad_top" pos="0 0 {2 * tt + 2 * h:.4f}" size="0.001" group="4"/>
     </body>
-    <body name="hand_target" mocap="true"/>
+    {hand_target}
   </worldbody>
-  <equality>
-    <!-- resolved after the hand is attached; relpose comes from qpos0 (both at the origin) -->
-    <weld name="hand_follow" body1="hand_{hand_root}" body2="hand_target" solref="0.02 1"/>
-  </equality>
+  {hand_follow}
 </mujoco>"""
+
+
+def workspace(pad: PadSpec = PadSpec()) -> mujoco.MjSpec:
+    """The board-frame table and pad shared by simulation and motion replay."""
+    return mujoco.MjSpec.from_string(_base_xml(pad))
 
 
 def build(hand: str = "shadow", side: str = "right", pad: PadSpec = PadSpec(),

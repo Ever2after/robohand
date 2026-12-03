@@ -25,7 +25,7 @@ from robohand.recon.session import Session
 
 RATE = 30.0
 REFERENCE = "d435_1"           # its delay is defined as 0
-SCORE_RANGE = {"wholebody": (2.0, 6.0), "hand5": (0.2, 0.6), "guided": (0.2, 0.6)}   # score -> weight 0..1
+SCORE_RANGE = {"wholebody": (2.0, 6.0), "hand5": (0.2, 0.6), "guided": (0.2, 0.6), "wilor": (0.2, 0.7)}   # score -> weight 0..1
 SOURCES = ("wholebody", "hand5", "guided")
 THRESHOLD = 0.012              # m, inlier distance from an observed ray
 MAX_GAP = 0.08                 # s, longest interval interpolated between two frames of one camera
@@ -170,10 +170,15 @@ def bone_lengths(joints: np.ndarray):
     return np.stack([np.linalg.norm(joints[..., b, :] - joints[..., a, :], axis=-1) for a, b in BONES], -1)
 
 
+def observations_path(session, camera, source):
+    root = session.recon / "wilor" if source == "wilor" else session.recon
+    return root / f"hands2d_{camera}.npz"
+
+
 def load_observations(session: Session, source: str):
     observations = []
     for name, camera in session.cameras.items():
-        path = session.recon / f"hands2d_{name}.npz"
+        path = observations_path(session, name, source)
         if not path.exists():
             continue
         data = dict(np.load(path))
@@ -212,9 +217,13 @@ def choose_sources(pairs, times, offsets, verbose=True):
 
 def reconstruct(session: Session, source: str = "auto", verbose: bool = True) -> dict:
     loaded = load_observations(session, source)
-    cams = [item[0] if isinstance(item, tuple) else item.camera for item in loaded]
-    start = max(c.times[0] for c in cams)
-    end = min(c.times[-1] for c in cams)
+    if len(loaded) < 2:
+        raise ValueError(f"Need observations from at least two cameras for {source}")
+    clocks = [data["times"] for _, data in loaded] if source == "auto" else [item.times for item in loaded]
+    start = max(clock[0] for clock in clocks)
+    end = min(clock[-1] for clock in clocks)
+    if end - start < 2 / RATE:
+        raise ValueError("The camera observations have too little overlapping time")
     times = np.arange(start, end, 1 / RATE)
     if source == "auto":
         first = [Observations(c, d, "wholebody") for c, d in loaded]
@@ -299,12 +308,12 @@ def report(result: dict):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("session")
-    parser.add_argument("--source", default="auto", choices=["auto", *SOURCES])
-    parser.add_argument("--out", default="hands3d.npz")
+    parser.add_argument("--source", default="auto", choices=["auto", *SOURCES, "wilor"])
+    parser.add_argument("--out")
     args = parser.parse_args()
     session = Session(args.session)
     result = reconstruct(session, args.source)
-    out = session.recon / args.out
+    out = session.recon / (args.out or ("hands3d_wilor.npz" if args.source == "wilor" else "hands3d.npz"))
     np.savez_compressed(out, **result)
     out.with_suffix(".json").write_text(json.dumps({
         "cameras": result["cameras"].tolist(), "sources": result["sources"].tolist(),

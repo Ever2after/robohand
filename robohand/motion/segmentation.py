@@ -91,6 +91,12 @@ class Sam31VideoSegmenter:
                     self.predictor.handle_request({'type': 'add_prompt', 'session_id': session_id,
                         'frame_index': sample, 'points': points, 'point_labels': labels, 'obj_id': 1,
                         'output_prob_thresh': threshold})
+                # The pinned multiplex predictor merges propagated masks with its frame cache.
+                # Point-only sessions only populate that cache on prompted frames.
+                state = self.predictor._get_session(session_id)['state']
+                if 'cached_frame_outputs' in state:
+                    for frame in range(count):
+                        state['cached_frame_outputs'].setdefault(frame, {})
                 stream = self.predictor.handle_stream_request({'type': 'propagate_in_video',
                     'session_id': session_id, 'propagation_direction': 'forward', 'start_frame_index': 0,
                     'max_frame_num_to_track': count, 'output_prob_thresh': threshold})

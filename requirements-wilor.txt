@@ -1,0 +1,14 @@
+# Install in the offline reconstruction environment, with CUDA-enabled torch when needed.
+-r requirements-recon.txt
+torch>=2.7
+torchvision>=0.22
+pytorch-lightning>=2.6,<3
+smplx==0.1.28
+chumpy==0.70
+yacs
+einops
+timm
+scikit-image
+trimesh
+rtree                      # trimesh closest_point in validate.check_mesh
+ultralytics>=8.4,<9
