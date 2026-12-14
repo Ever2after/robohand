@@ -10,6 +10,7 @@ __pycache__/
 
 # Session data, user settings and logs (see README: DATA_ROOT)
 /data/
+/sam3d/
 *.log
 
 # Tracker Studio runtime state and recordings
