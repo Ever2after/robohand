@@ -470,7 +470,7 @@ python -m robohand.recon.instruments <세션> <작업 폴더> --gpus 0 4 --rende
 6. **복구:** 다른 카메라 3대 이상이 합의한 자세가 있는데 이 카메라 마스크가 구간 대부분에서 그 투영을 덮지 못하면, 투영 상자를 SAM 3로 분할합니다. 결과가 투영과 맞을 때만 그 구간을 SAM 3.1로 추적해 마스크를 보태고, 다시 융합합니다.
 7. **스무딩과 재생:** `smooth_tools`(σ = 0.6샘플, 기본 간격에서 2.4프레임) 후 `--render`가 네 웹캠과 MuJoCo를 나란히 렌더링합니다. rgb4k_3 새 렌즈 모델은 화면 모서리에서 역변환되지 않아, 역변환되는 가장 큰 중앙 crop을 씁니다.
 
-기구 목록과 VLM·SAM 문구, 길이는 `instrument_catalog.py`에 있습니다. 새 기구는 여기와 `tool_silhouettes.instrument_geometry`에 추가합니다. 현재 기준 설정("l")과 다음 단계는 [NEXT_STEPS.md](NEXT_STEPS.md)에 있습니다.
+기구 목록과 VLM·SAM 문구, 길이는 `instrument_catalog.py`에 있습니다. 새 기구는 여기와 `tool_silhouettes.instrument_geometry`에 추가합니다. 현재 기준 설정("l")과 다음 단계는 [NEXT_STEPS.md](NEXT_STEPS.md)에 있습니다. 데이터 기본값과 피팅 품질 지표(정의, 04 결과, 선행 데이터셋 비교)는 [METRICS.md](METRICS.md)에 있고, `python -m robohand.recon.metrics`로 다시 계산합니다.
 
 아래 수치는 모두 기준 "l"의 결과입니다. 작업 폴더는 `data/artifacts/tool-fit/auto/<테이크>l/`(내용은 그 위 폴더의 `README.md`), 영상은 `data/motion_previews/4_auto-pipeline-l/`에 있습니다.
 
@@ -511,12 +511,45 @@ python -m robohand.recon.instruments <세션> <작업 폴더> --gpus 0 4 --rende
 | 과제 / 테이크 | 기구 | 자세가 나온 샘플, 평균 카메라 수 |
 |---|---|---|
 | 06_retraction / 20261201_144341 (20 s) | retractor, 포셉 | 153/153 (6.5대), 153/153 (6.7대) |
-| 05_tray_preparation / 20261201_141538 (36 s) | 포셉 | 195/272 (4.8대) |
+| 06_retraction / 20261201_144816 (20 s) | retractor, 포셉 | 150/151 (5.3대), 151/151 (6.4대) |
+| 06_retraction / 20261201_144843 (16 s) | retractor, 포셉 | 119/119 (6.0대), 119/119 (6.9대) |
+| 06_retraction / 20261201_144902 (16 s) | retractor, 포셉 | 115/115 (6.7대), 115/115 (6.5대) |
+| 05_tray_preparation / 20261201_141538 (37 s) | 포셉 | 195/272 (4.8대) |
+| 05_tray_preparation / 20261201_141859 (36 s) | 포셉 | 213/272 (5.1대) |
+| 05_tray_preparation / 20261201_142104 (37 s) | 포셉 | 238/274 (5.5대) |
+| 05_tray_preparation / 20261201_142240 (35 s) | 포셉 | 224/262 (5.7대) |
+
+12/08 밤에 과제마다 네 테이크로 늘렸습니다. 지표(held-out, 손–깊이 포함)는 [METRICS.md](METRICS.md)의 "05 트레이 준비 · 06 견인"에 있습니다. 이 날(12/01)의 보정에서는 rgb4k_2가 다른 카메라와 어긋나 융합과 손 삼각측량이 거의 쓰지 않습니다([NEXT_STEPS.md](NEXT_STEPS.md) 2번).
 
 - **견인:** retractor는 새 모델(`sim/retractor.py`: 막대 + 양 끝 10 mm 갈고리)입니다. 두 기구 모두 테이크 전체에서 맞았고, 오버레이로 봐도 손에 든 구간과 놓인 구간이 모두 맞습니다.
 - **트레이 준비:** 금속 포셉 하나로 거즈와 솜을 통에서 트레이로 옮깁니다. 처음엔 통 위에, 그다음엔 손에 있는 포셉을 따라가며, 나온 자세는 오버레이로 보면 맞습니다. 빈 구간은 빠르게 움직여 흐린 순간과 통 위에 다시 놓인 시작·끝 일부입니다. 몇몇 카메라(rgb4k_1, rgb4k_4)는 트레이나 천처럼 큰 물체를 포셉으로 잡은 마스크를 냅니다. 기구가 하나뿐이라 "다른 물체가 포셉이면 이것은 아니다"라는 배타성이 걸러 주지 못하고, 어느 카메라에서 그런 마스크를 고르느냐에 따라 결과가 흔들립니다(백워드 추적 전 실행은 210/272에 급점프 2건, 백워드 추적 후 186/272, 현재 설정 195/272). 트레이 안에 처음부터 놓인 두 번째 포셉은 추적하지 않습니다. 이 테이크는 12/01 보정을 쓰고 rgb4k_2의 보정 지지도가 낮아(46%) 피팅에 쓰인 카메라가 04보다 적습니다.
 - **현재 설정의 효과(이전 설정 대비):** 재생에서 프레임당 10° 넘게 도는 프레임이 견인 포셉에서 28 → 2로, 5° 넘는 프레임은 81 → 39로 줄었습니다. 트레이 포셉에서는 5° 넘는 프레임이 98 → 61로 줄었고, 10° 넘는 프레임은 14 → 15로 그대로입니다. 한 샘플 튐은 트레이 39 → 33건으로 줄었습니다. 반면 견인 포셉의 roll 튐은 14 → 19건으로 늘었습니다. 가는 포셉의 roll은 실루엣으로 정해지지 않아 거의 공짜로 두기 때문입니다.
 - **패드:** 견인 테이크에서는 패드가 다른 자리에 놓였고(164 × 91 mm), 거의 움직이지 않았습니다(9 mm, 6°). 트레이 테이크에는 패드가 없습니다. 카메라 2대 이상에 보이는 샘플이 0/272라 `absent`로 나왔고, 재생에도 그리지 않습니다.
+
+#### 트레이 과제의 소품 (`recon/props.py`)
+
+트레이 준비 과제에서는 포셉 외에 금속 트레이, 거즈·알콜솜 통 두 개와 각 뚜껑, 초록 천(드레이프)도 맞춥니다. 크기는 기구만 찍은 테이크에서 한 번 재고, 테이크마다 자세만 맞춥니다.
+
+```bash
+W=data/artifacts/tool-fit/auto/tray-<take>l; S=data/recordings/05_tray_preparation/<세션>
+python -m robohand.recon.props measure data/recordings/tools_only/20261201_150605_240397 data/artifacts/tool-fit/props-measure  # 한 번: sizes.json
+python -m robohand.recon.props masks $W <camera> --device cuda:0                     # 카메라마다: SAM 3 마스크 → $W/props/<camera>.npz
+python -m robohand.recon.props fit $S $W $S/recon/hands3d_wilor_mano_smoothed.npz data/artifacts/tool-fit/props-measure/sizes.json
+python -m robohand.recon.props drape $S $W $S/recon/hands3d_wilor_mano_smoothed.npz         # 천 높이 지도만 다시
+python -m robohand.recon.props quality $S $W $S/recon/hands3d_wilor_mano_smoothed.npz data/artifacts/tool-fit/props-measure/sizes.json <out.json>
+```
+
+- **마스크:** SAM 3 이미지 모델에 "metal tray", "metal lid", "round metal container", "green cloth"를 묻습니다(샘플마다, 1/2 해상도). 트레이는 앞 샘플 마스크와 겹치는 인스턴스를 고릅니다.
+- **크기(`props-measure/sizes.json`):** tools_only 테이크의 카메라 8대 한 프레임에서 실루엣 맞춤으로 잽니다. 트레이 205 × 125 × 24 mm(상자), 통 반지름 36 mm·높이 50 mm, 뚜껑 반지름 37 mm·두께 13 mm.
+- **트레이:** 보드 위에 놓인 상자(x, y, yaw)를 샘플마다 맞추고(yaw 10° 간격 다중 시작), 높이 z0는 가장 잘 맞는 샘플들에서 한 번 정합니다. 처음 잘 맞는 샘플부터 자세를 두고, 맞지 않는 샘플은 앞 자세를 유지합니다(트레이는 손으로 옮길 때만 움직임).
+- **통:** 테이크 내내 고정된 원기둥 두 개(xy만). 앞 60샘플 마스크에서 k-means로 시작점을 잡습니다.
+- **뚜껑:** 샘플마다 통 위 뚜껑 마스크가 있는지 카메라별로 투표해 "닫힘/열림"을 정하고(5샘플 중앙값), 열린 동안에는 손에 든 뚜껑을 원판 6-DoF로 맞춥니다(광선 삼각측량 + 반구 축 14개 시작). 닫힌 동안에는 통 위에 둡니다.
+- **천:** 변형체라 강체로 맞추지 않고, RealSense 깊이 4대에서 천 마스크(트레이·통·뚜껑·손 마스크 제외)의 점을 1 cm 격자 높이 지도로 모읍니다. 빈 칸은 정규화 가우시안으로 메우고, 트레이 아래 칸은 트레이 바닥보다 1 mm 낮게 눌러 둡니다. 재생에서는 프레임마다 메쉬 정점을 바꿉니다(`sim/replay_mano.py`).
+- **재생:** `sim/tool_replay.py`의 `add_props`가 트레이(바닥·벽·칸막이), 통(+흰 내용물), 뚜껑(+손잡이), 천 메쉬를 mocap 물체로 넣습니다. 트랙 파일(`tracks-props.json`)의 `props` 항목에서 읽습니다.
+- **네 테이크 결과(`metrics/05_tray_preparation/props-<take>.json`):** 트레이는 풀린 순간(6.9–10.5 s)부터 끝까지 자세가 있고, 그중 15–39% 샘플에서 맞추고 나머지는 자리를 유지합니다(실루엣 IoU 0.61–0.65, 윤곽 8.8–10.0 mm). 뚜껑 덮인 통은 IoU 0.73–0.79(5.7–7.0 mm), 손에 든 뚜껑은 열린 샘플의 79%에 6-DoF가 나오고 IoU 0.78–0.88(4.0–5.1 mm)입니다. 천은 접힌 처음 0.05–0.06 m²(최고 48–51 mm), 펼친 뒤 0.16–0.17 m²(중앙값 5–6 mm)입니다. 품질 지표는 `props quality`로 냅니다.
+- **천 높이 지도의 손 그림자:** 처음엔 손·팔 가장자리 깊이가 천 마스크에 섞여 손 밑에 최고 19 cm 기둥이 섰습니다. 점 높이를 6.5 cm로 자르고, MANO 손에서 xy 2 cm 안의 2 cm 넘는 점을 빼고, 7×7 중앙값보다 15 mm 넘게 솟은 칸을 이웃으로 메워 없앴습니다(`props drape`로 천만 다시 만들 수 있음).
+- **141538 결과:** 트레이는 6.9 s부터 자세가 있고 그중 87샘플에서 맞췄습니다(z0 8.7 mm). 통 두 개는 오버레이로 모든 4K 카메라에서 맞습니다. 뚜껑 0은 12.3–15.4 s, 뚜껑 1은 17.1–28.6 s에 열려 손에 들렸고, 그동안 각각 24샘플 중 11, 87샘플 중 73샘플에 자세가 나왔습니다. 천은 처음 0.05 m²(트레이 위로 접혀 최고 48 mm)에서 펼친 뒤 0.17 m²(중앙값 5 mm)입니다. 데모: `data/motion_previews/5_tray-props/05-tray-141538.mp4`.
+- **한계:** 거즈·솜 자체와 트레이 안 두 번째 포셉은 모델이 없습니다. 천은 위에서 본 높이 지도라 접힌 아랫면이나 들린 가장자리는 표현하지 못합니다.
 
 새 기구는 세 단계로 추가합니다.
 1. 길이를 잽니다. 기구만 놓고 찍은 테이크(`recordings/tools_only`)에서 VLM이 카메라마다 상자를 주고, SAM 3가 마스크로 바꿉니다. 마스크 주축이 만드는 평면들 가운데 가장 많은 카메라가 동의하는 두 평면의 교선을 기구 축으로 잡고, 카메라마다 마스크 양 끝을 그 축에 옮겨 길이를 잽니다. retractor는 카메라 8대에서 0.145–0.171 m, 중앙값 0.163 m였습니다.
@@ -617,6 +650,7 @@ robohand/
 │  ├─ track_instruments.py                                                                      # 앵커 전파 추적(이전 단계)
 │  ├─ fit_tool_motion.py, refine_tool_roll.py, tool_motion_frames.py, tool_motion_masks.py,
 │  │  ring_masks.py, refine_ring_masks.py                                                       # 7뷰 니들홀더 피팅(이전 단계)
+│  ├─ metrics.py                                                                                # 데이터·피팅 품질 지표(METRICS.md)
 │  └─ validate.py, compare.py, compare_tools.py                                                 # 깊이·홀드아웃 평가
 └─ tools/verify_system.py
 ```

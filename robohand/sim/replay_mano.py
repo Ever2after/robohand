@@ -111,6 +111,19 @@ class Replay:
         self.model = spec.compile()
         self.data = mujoco.MjData(self.model)
         self.tool_animator = ToolAnimator(self.model, tools, len(trajectory.times)) if tools is not None else None
+        self.drape = None
+        if tools is not None and (tools.get("props") or {}).get("drape"):
+            from .tool_replay import drape_grid
+            drape = tools["props"]["drape"]
+            with np.load(drape["path"]) as file:
+                heights, sampled = file["heights"].astype(np.float32), file["indices"]
+            vertices, faces = drape_grid(drape)
+            mesh = self.model.mesh("prop_drape").id
+            va, na = int(self.model.mesh_vertadr[mesh]), int(self.model.mesh_normaladr[mesh])
+            if self.model.mesh_vertnum[mesh] != len(vertices):
+                raise RuntimeError("MuJoCo changed the vertex count of the drape")
+            self.drape = (mesh, self.model.geom("prop_drape").id, slice(va, va + len(vertices)),
+                          slice(na, na + int(self.model.mesh_normalnum[mesh])), vertices, faces, heights, sampled)
         self.hands = []
         for side, name in enumerate(SIDES):
             if not self.present[:, side].any():
@@ -142,13 +155,29 @@ class Replay:
             self.tool_status = self.tool_animator.apply(self.data, index)
         self.data.time = self.trajectory.times[index]
         mujoco.mj_forward(self.model, self.data)
+        updated = [hand.mesh for hand in shown]
+        if self.drape:
+            mesh, geom, vertex_slice, normal_slice, grid, faces, heights, sampled = self.drape
+            k = int(np.clip(np.searchsorted(sampled, index, side="right") - 1, 0, len(sampled) - 1))
+            k1 = min(k + 1, len(sampled) - 1)
+            alpha = 0. if k1 == k else float(np.clip((index - sampled[k]) / (sampled[k1] - sampled[k]), 0, 1))
+            a, b = heights[k].ravel(), heights[k1].ravel()
+            z = np.where(np.isfinite(a) & np.isfinite(b), (1 - alpha) * a + alpha * b, np.where(np.isfinite(a), a, b))
+            world = grid.copy()
+            world[:, 2] = np.where(np.isfinite(z), z, -.004)       # outside the drape: under the table top
+            local = (world - self.data.geom_xpos[geom]) @ self.data.geom_xmat[geom].reshape(3, 3)
+            self.model.mesh_vert[vertex_slice] = local
+            normals = vertex_normals(local, faces)
+            if normal_slice.stop - normal_slice.start == len(normals):
+                self.model.mesh_normal[normal_slice] = normals
+            updated.append(mesh)
         for hand in shown:
             # Undo the compiled geom transform to preserve recorded board coordinates.
             matrix = self.data.geom_xmat[hand.geom].reshape(3, 3)
             local = (frame[hand.side] - self.data.geom_xpos[hand.geom]) @ matrix
             self.model.mesh_vert[hand.vertex_slice] = local
             self.model.mesh_normal[hand.normal_slice] = vertex_normals(local, self.trajectory.faces[hand.side])
-        return [hand.mesh for hand in shown]
+        return updated
 
     def camera(self, camera: mujoco.MjvCamera, *, azimuth, elevation):
         camera.type = mujoco.mjtCamera.mjCAMERA_FREE
