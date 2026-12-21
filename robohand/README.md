@@ -6,7 +6,7 @@
 - **다시점 손 복원:** `recon/`
 - **MuJoCo 시뮬레이션:** `sim/`
 
-명령은 모두 저장소 루트에서 실행합니다. 저장소 개요는 [루트 README](../README.md)에, VIVE 트래커는 [Tracker Studio](../tracker_studio/README.md)에 있습니다.
+명령은 모두 저장소 루트에서 실행합니다. 저장소 개요는 [루트 README](../README.md)에, VIVE 트래커는 [Tracker Studio](../tracker_studio/README.md)에, 실시간 양손 리타겟과 로봇 제어는 [live_hand_retarget](../live_hand_retarget/README.md)에 있습니다.
 
 | 도구 | 실행 | 하는 일 |
 | --- | --- | --- |
@@ -49,10 +49,13 @@ setx ROBOHAND_DATA "D:\robohand-data"
 DATA_ROOT/
 ├─ settings.json          # 카메라 일련번호 배치, 깊이 범위, UI 선택
 ├─ calibration.json       # 현재 적용 중인 카메라 외부 보정
-├─ recordings/<세션>/      # 녹화 세션
+├─ webcam_intrinsics.json # 웹캠 렌즈(내부) 보정값, USB 장치 경로별
+├─ dg5f_mount.json        # (실시간 리타겟) 로봇 손 장착 위치와 모터 부호·영점
+├─ models/                # (실시간 리타겟) MediaPipe 손 모델 등
+├─ recordings/<세션>/      # 녹화 세션 (실시간 리타겟은 recordings/live_hand_capture/)
 ├─ captures/<시각>/        # 스냅샷과 프레임 검증 결과
 ├─ calibrations/<시각>/    # 보정 촬영 원본, 오버레이, 이전 보정 백업
-└─ logs/                  # camera_studio.log, depth_player.log ...
+└─ logs/                  # camera_studio.log, depth_player.log, live_hand_capture.log ...
 ```
 
 MANUS SDK가 기본 경로(`C:\Program Files\MANUS\Core 3\ManusCore`)에 없으면 `MANUS_SDK_DIR` 환경 변수로 지정합니다.

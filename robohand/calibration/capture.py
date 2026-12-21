@@ -100,10 +100,11 @@ def _wait_new(snapshot, previous_number, deadline, number=lambda value: value.nu
 
 
 def capture_extras(folder, d435=None, webcams=None, count=16, resolution=(1280, 720), webcam_size=(3840, 2160),
-                   progress=None):
+                   progress=None, *, webcam_lenses=None):
     """Append D435 ({slot: serial}) and webcam ({slot: (path, name)}) views to an existing capture folder.
     Returns {slot: error} for cameras that could not be captured (the rest are written)."""
     from ..cameras.extra import Webcam
+    from .intrinsics import scaled
     folder = Path(folder)
     metadata = json.loads((folder/"capture.json").read_text(encoding="utf-8"))
     count = len(metadata["samples"])
@@ -169,7 +170,11 @@ def capture_extras(folder, d435=None, webcams=None, count=16, resolution=(1280, 
                 if progress:
                     progress(slot, index, count)
             info = camera.snapshot()[1]
-            intrinsics, note = webcam_intrinsics(slot, info["resolution"], path)
+            if webcam_lenses is not None and slot in webcam_lenses:
+                lens, note = webcam_lenses[slot]
+                intrinsics = scaled(lens, info["resolution"])
+            else:
+                intrinsics, note = webcam_intrinsics(slot, info["resolution"], path)
             metadata["devices"][slot] = info | {"kind": "webcam", "color_intrinsics": intrinsics,
                                                 "intrinsics_note": note}
         except Exception as error:

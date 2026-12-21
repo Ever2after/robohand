@@ -54,12 +54,11 @@ def skip_renderers():
 
 
 class WiLoR:
-    def __init__(self, source, assets, device, batch_size):
+    def __init__(self, source, assets, device, batch_size, *, detect=True):
         import torch
 
         sys.path.insert(0, str(source.resolve()))
         skip_renderers()
-        from ultralytics import YOLO
         from wilor.configs import get_config
         from wilor.datasets.vitdet_dataset import ViTDetDataset
         from wilor.models import WiLoR as Model
@@ -77,12 +76,47 @@ class WiLoR:
                 str(pretrained / "wilor_final.ckpt"), map_location="cpu",
                 cfg=cfg, init_renderer=False, strict=False, weights_only=False,
             ).to(device).eval()
-        self.detector = YOLO(pretrained / "detector.pt")
+        if detect:
+            from ultralytics import YOLO
+            self.detector = YOLO(pretrained / "detector.pt")
         self.dataset = ViTDetDataset
         self.cfg = cfg
         self.torch = torch
         self.device = torch.device(device)
         self.batch_size = batch_size
+
+    def forward(self, patches):
+        torch = self.torch
+        inputs = torch.as_tensor(np.stack(patches), device=self.device)
+        with torch.inference_mode(), torch.autocast(
+            self.device.type, dtype=torch.bfloat16, enabled=self.device.type == "cuda",
+        ):
+            return self.model({"img": inputs})
+
+    def mesh_from_box(self, bgr, box, side, *, refine=None):
+        """Run the regressor on one externally tracked hand and project its mesh to image pixels."""
+        item = self.dataset(self.cfg, bgr, np.asarray(box)[None], np.array([side]), rescale_factor=2.0)[0]
+        output = self.forward([item["img"]])
+        faces = np.asarray(self.model.mano.faces, dtype=np.uint16)
+        if not side:
+            faces = faces[:, ::-1].copy()
+        if refine is not None:
+            prior = output["pred_mano_params"]
+            fitted = refine(prior["hand_pose"].float().cpu().numpy().reshape(1, 15, 3, 3),
+                            prior["betas"][0].float().cpu().numpy(), side)
+            if fitted is not None:
+                return *fitted, faces
+        vertices = output["pred_vertices"][0].float().cpu().numpy()
+        translation = output["pred_cam_t"][0].float().cpu().numpy()
+        focal = output["focal_length"][0].float().cpu().numpy() / self.cfg.MODEL.IMAGE_SIZE
+        xyz = vertices + translation
+        if not np.isfinite(xyz).all() or np.any(xyz[:, 2] <= 0):
+            raise ValueError("Invalid MANO projection")
+        uv = xyz[:, :2] / xyz[:, 2:] * focal
+        uv[:, 0] *= 2 * side - 1
+        uv = uv * item["box_size"] + item["box_center"]
+        vertices[:, 0] *= 2 * side - 1
+        return vertices, uv.astype(np.float32), faces
 
     def crops(self, images, roi):
         x0, y0, x1, y1 = roi
@@ -107,26 +141,27 @@ class WiLoR:
                 item = dataset[0]
                 yield row, side, score, item["img"], item["box_center"] + lo, item["box_size"]
 
-    def predict(self, images, roi):
-        torch = self.torch
+    def predict(self, images, roi, *, include_mesh=False):
         crops = list(self.crops(images, roi))
         for start in range(0, len(crops), self.batch_size):
             batch = crops[start:start+self.batch_size]
             rows, sides, scores, patches, centers, sizes = zip(*batch)
-            inputs = torch.as_tensor(np.stack(patches), device=self.device)
-            with torch.inference_mode(), torch.autocast(
-                self.device.type, dtype=torch.bfloat16, enabled=self.device.type == "cuda",
-            ):
-                output = self.model({"img": inputs})
+            output = self.forward(patches)
             kp = output["pred_keypoints_2d"].float().cpu().numpy()[:, :21, :2]
             kp[..., 0] *= 2 * np.asarray(sides)[:, None] - 1
             kp = kp * np.asarray(sizes)[:, None, None] + np.asarray(centers)[:, None]
             params = output["pred_mano_params"]
             pose = params["hand_pose"].float().cpu().numpy().reshape(-1, 15, 3, 3)
             betas = params["betas"].float().cpu().numpy().reshape(-1, 10)
-            for row, side, score, uv, rotations, shape in zip(rows, sides, scores, kp, pose, betas):
+            vertices = output["pred_vertices"].float().cpu().numpy() if include_mesh else [None] * len(batch)
+            for row, side, score, uv, rotations, shape, mesh in zip(rows, sides, scores, kp, pose, betas, vertices):
                 if np.isfinite(uv).all() and np.isfinite(rotations).all() and np.isfinite(shape).all():
-                    yield row, side, score, uv, rotations, shape
+                    result = row, side, score, uv, rotations, shape
+                    if include_mesh:
+                        mesh[:, 0] *= 2 * side - 1
+                        yield (*result, mesh)
+                    else:
+                        yield result
 
 
 def run_camera(session, camera, model, time_range, force, frame_batch):

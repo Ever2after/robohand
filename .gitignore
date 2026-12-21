@@ -2,6 +2,7 @@
 __pycache__/
 *.py[cod]
 .venv/
+.venv-live/
 .venv-motion/
 .venv-sam3d/
 .venv-wilor/

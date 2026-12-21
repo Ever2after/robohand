@@ -16,12 +16,14 @@ import copy
 from datetime import datetime
 import json
 from pathlib import Path
+import tempfile
 
 import cv2
 import numpy as np
 
 from ..paths import CALIBRATIONS, WEBCAM_INTRINSICS
 from .board import BOARD_SPEC, board_model, detect_corners, error_statistics, world_corners
+from .geometry import camera_matrix
 
 TARGET_VIEWS = 20
 MIN_CORNERS = 12          # of 24 inner corners on the 7x5 board
@@ -30,6 +32,8 @@ NOVELTY = .12             # minimum pose-descriptor distance to every collected 
 TILT_DEG = 25             # board normal this far from the optical axis counts as a tilted view
 TILTED_VIEWS = 6
 REGIONS = [["왼쪽 위", "위", "오른쪽 위"], ["왼쪽", "가운데", "오른쪽"], ["왼쪽 아래", "아래", "오른쪽 아래"]]
+CONSTRAINED_LENS = 'centered_square_pixels_brown2'
+SHARED_LENS = 'shared_centered_pinhole'
 
 
 def load_store():
@@ -37,6 +41,22 @@ def load_store():
         return json.loads(WEBCAM_INTRINSICS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+
+
+def save_entries(entries):
+    """Publish only successful slots to the store used by both camera studios."""
+    if not entries:
+        return
+    store = load_store()
+    store.update(entries)
+    WEBCAM_INTRINSICS.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=WEBCAM_INTRINSICS.parent, suffix=".json", delete=False) as output:
+        temporary = Path(output.name)
+    try:
+        temporary.write_text(json.dumps(store, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+        temporary.replace(WEBCAM_INTRINSICS)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def scaled(intrinsics, size):
@@ -65,15 +85,15 @@ def webcam_intrinsics(slot, size, path=None):
         return None, str(error)
 
 
-def pose_descriptor(corners, ids, size):
+def pose_descriptor(corners, ids, size, spec=None):
     """Coarse view descriptor in [0,1]-ish units: board centre, apparent size, in-plane angle, foreshortening."""
     width, height = size
     points = np.asarray(corners, dtype=float)
     centre = points.mean(axis=0) / [width, height]
     spread = np.sqrt(np.prod(points.max(axis=0) - points.min(axis=0))) / np.sqrt(width * height)
-    model = world_corners()[np.asarray(ids)][:, :2]
+    model = world_corners(spec)[np.asarray(ids)][:, :2]
     homography, _ = cv2.findHomography(model, points)
-    if homography is None:
+    if homography is None or abs(homography[2, 2]) < 1e-9:
         return None
     normalised = homography / homography[2, 2]
     angle = np.arctan2(normalised[1, 0], normalised[0, 0]) / np.pi
@@ -81,12 +101,12 @@ def pose_descriptor(corners, ids, size):
     return np.array([*centre, spread * 2, angle, *perspective * 3])
 
 
-def tilt_degrees(points, ids, size):
+def tilt_degrees(points, ids, size, spec=None):
     """Angle between the board normal and the optical axis, from a rough pinhole model
     (fx = 0.6 x width, i.e. ~80 deg horizontal FOV). The angle barely depends on that guess."""
     width, height = size
     matrix = np.array([[.6 * width, 0, width / 2], [0, .6 * width, height / 2], [0, 0, 1]])
-    ok, rotation, _ = cv2.solvePnP(world_corners()[np.asarray(ids)], np.asarray(points, dtype=float),
+    ok, rotation, _ = cv2.solvePnP(world_corners(spec)[np.asarray(ids)], np.asarray(points, dtype=float),
                                    matrix, None, flags=cv2.SOLVEPNP_IPPE)
     if not ok:
         return 0.
@@ -135,7 +155,7 @@ class IntrinsicCollector:
         if not still:
             return "보드를 잠시 멈춰 주세요"
         height, width = preview.shape[:2]
-        descriptor = pose_descriptor(points, ids, (width, height))
+        descriptor = pose_descriptor(points, ids, (width, height), self.spec)
         if descriptor is None:
             return "보드 자세 계산 실패"
         if self.descriptors and min(np.linalg.norm(descriptor - d) for d in self.descriptors) < NOVELTY:
@@ -150,7 +170,7 @@ class IntrinsicCollector:
         self.descriptors.append(descriptor)
         centre = points.mean(axis=0)
         self.regions.add((min(2, int(3 * centre[1] / height)), min(2, int(3 * centre[0] / width))))
-        self.tilted += tilt_degrees(points, ids, (width, height)) >= TILT_DEG
+        self.tilted += tilt_degrees(points, ids, (width, height), self.spec) >= TILT_DEG
         self.folder.mkdir(parents=True, exist_ok=True)
         (self.folder / f"view_{len(self.views):02d}.jpg").write_bytes(jpeg)
         return f"촬영 {len(self.views)}/{TARGET_VIEWS} · " + self.guidance()
@@ -167,34 +187,72 @@ class IntrinsicCollector:
     def calibrate(self):
         if len(self.views) < 8:
             raise ValueError(f"자세가 다른 보드 영상이 {len(self.views)}장뿐입니다 (8장 이상 필요).")
-        board = board_model(self.spec)
-        objects, images = [], []
-        for ids, corners in self.views:
-            object_points, image_points = board.matchImagePoints(
-                np.asarray(corners, np.float32).reshape(-1, 1, 2), np.asarray(ids, np.int32).reshape(-1, 1))
-            objects.append(object_points)
-            images.append(image_points)
-        rms, matrix, coefficients, rotations, translations = cv2.calibrateCamera(
-            objects, images, self.size, None, None)
-        per_view = []
-        for obj, img, rvec, tvec in zip(objects, images, rotations, translations):
-            projected = cv2.projectPoints(obj, rvec, tvec, matrix, coefficients)[0].reshape(-1, 2)
-            per_view.append(float(np.sqrt(np.mean(np.sum((projected - img.reshape(-1, 2))**2, axis=1)))))
-        coefficients = coefficients.ravel().tolist()[:5]
-        intrinsics = {"width": self.size[0], "height": self.size[1], "fx": float(matrix[0, 0]),
-                      "fy": float(matrix[1, 1]), "ppx": float(matrix[0, 2]), "ppy": float(matrix[1, 2]),
-                      "model": "opencv.brown_conrady", "coeffs": coefficients}
-        entry = {"created_at": datetime.now().astimezone().isoformat(), "slot": self.slot,
-                 "device_path": self.device.get("path"), "device_name": self.device.get("name"),
-                 "intrinsics": intrinsics, "rms_px": float(rms),
-                 "per_view_rms_px": error_statistics(per_view), "views": len(self.views),
-                 "board": self.spec, "source_folder": str(self.folder)}
+        intrinsics, rms, per_view, constrained = fit_verified_intrinsics(self.views, self.size, self.spec)
+        entry = lens_entry(self.slot, self.device, self.spec, self.folder, intrinsics, rms, per_view)
+        if constrained:
+            entry['fit_constraints'] = CONSTRAINED_LENS
         self.folder.mkdir(parents=True, exist_ok=True)
         (self.folder / "intrinsics.json").write_text(json.dumps(entry, ensure_ascii=False, indent=2), encoding="utf-8")
-        store = load_store()
-        store[self.slot] = entry
-        WEBCAM_INTRINSICS.parent.mkdir(parents=True, exist_ok=True)
-        temporary = WEBCAM_INTRINSICS.with_suffix(".tmp")
-        temporary.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
-        temporary.replace(WEBCAM_INTRINSICS)
+        save_entries({self.slot: entry})
         return entry
+
+
+def edge_roundtrip_error(intrinsics):
+    """Worst undistort/distort residual over the full image, in 1080p pixels."""
+    width, height = intrinsics['width'], intrinsics['height']
+    matrix = camera_matrix(intrinsics)
+    coeffs = np.asarray(intrinsics['coeffs'], dtype=float)
+    if (not np.isfinite(matrix).all() or not np.isfinite(coeffs).all()
+            or min(matrix[0, 0], matrix[1, 1], width, height) <= 0
+            or not (0 < matrix[0, 2] < width and 0 < matrix[1, 2] < height)):
+        return float('inf')
+    x, y = np.meshgrid(np.linspace(0, width - 1, 21), np.linspace(0, height - 1, 13))
+    pixels = np.column_stack((x.ravel(), y.ravel()))
+    rays = cv2.undistortPoints(pixels[:, None, :], matrix, coeffs).reshape(-1, 2)
+    xyz = np.column_stack((rays, np.ones(len(rays))))
+    reprojected = cv2.projectPoints(xyz, np.zeros(3), np.zeros(3), matrix, coeffs)[0].reshape(-1, 2)
+    residual = np.linalg.norm(reprojected - pixels, axis=1)
+    return float(residual.max() * 1920 / width) if np.isfinite(residual).all() else float('inf')
+
+
+def fit_verified_intrinsics(views, size, spec):
+    lens, rms, errors = fit_intrinsics(views, size, spec)
+    if edge_roundtrip_error(lens) <= 1.:
+        return lens, rms, errors, False
+    stable, stable_rms, stable_errors = fit_intrinsics(views, size, spec, constrained=True)
+    if edge_roundtrip_error(stable) > 1. or stable_rms > rms + .35 * size[0] / 1920:
+        raise ValueError('화면 가장자리의 렌즈 보정이 불안정합니다. 보드를 가장자리에서도 촬영하세요.')
+    return stable, stable_rms, stable_errors, True
+
+
+def fit_intrinsics(views, size, spec, *, constrained=False):
+    board = board_model(spec)
+    objects, images = [], []
+    for ids, corners in views:
+        object_points, image_points = board.matchImagePoints(
+            np.asarray(corners, np.float32).reshape(-1, 1, 2), np.asarray(ids, np.int32).reshape(-1, 1))
+        objects.append(object_points)
+        images.append(image_points)
+    initial, flags = None, 0
+    if constrained:
+        width, height = size
+        initial = np.array([[width, 0., (width - 1) / 2], [0., width, (height - 1) / 2], [0., 0., 1.]])
+        flags = (cv2.CALIB_USE_INTRINSIC_GUESS | cv2.CALIB_FIX_ASPECT_RATIO | cv2.CALIB_FIX_PRINCIPAL_POINT
+                 | cv2.CALIB_FIX_K3 | cv2.CALIB_USE_LU)
+    rms, matrix, coefficients, rotations, translations = cv2.calibrateCamera(objects, images, size, initial, None,
+                                                                             flags=flags)
+    per_view = []
+    for obj, img, rvec, tvec in zip(objects, images, rotations, translations):
+        projected = cv2.projectPoints(obj, rvec, tvec, matrix, coefficients)[0].reshape(-1, 2)
+        per_view.append(float(np.sqrt(np.mean(np.sum((projected - img.reshape(-1, 2))**2, axis=1)))))
+    intrinsics = {"width": size[0], "height": size[1], "fx": float(matrix[0, 0]),
+                  "fy": float(matrix[1, 1]), "ppx": float(matrix[0, 2]), "ppy": float(matrix[1, 2]),
+                  "model": "opencv.brown_conrady", "coeffs": coefficients.ravel().tolist()[:5]}
+    return intrinsics, float(rms), np.asarray(per_view)
+
+
+def lens_entry(slot, device, spec, folder, intrinsics, rms, per_view):
+    return {"created_at": datetime.now().astimezone().isoformat(), "slot": slot,
+            "device_path": device.get("path"), "device_name": device.get("name"),
+            "intrinsics": intrinsics, "rms_px": rms, "per_view_rms_px": error_statistics(per_view),
+            "views": len(per_view), "board": spec, "source_folder": str(folder)}

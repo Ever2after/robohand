@@ -164,7 +164,7 @@ def depth_plane_validation(image, depth, camera, info):
     return result
 
 
-def draw_overlay(image, camera, intrinsics, observations=None):
+def draw_overlay(image, camera, intrinsics, observations=None, *, grid_only=False):
     output = image.copy()
     size = max(1, round(image.shape[1]/640))
     spec = camera.get("board", BOARD_SPEC)
@@ -180,6 +180,8 @@ def draw_overlay(image, camera, intrinsics, observations=None):
         line([column*square, 0, 0], [column*square, -height, 0], (255, 220, 50))
     for row in range(rows+1):
         line([0, -row*square, 0], [width, -row*square, 0], (255, 220, 50))
+    if grid_only:
+        return output
     # A 50 mm virtual cube provides an out-of-plane pose reference.
     base = np.array([[.05, -.05, 0], [.1, -.05, 0], [.1, -.1, 0], [.05, -.1, 0]])
     top = base + [0, 0, .05]

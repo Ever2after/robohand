@@ -112,8 +112,8 @@ def _webcam_times(path: Path):
 class Session:
     def __init__(self, folder: str | Path, exclude=EXCLUDED):
         self.folder = Path(folder)
-        self.info = json.loads((self.folder / "session.json").read_text())
-        self.calibration = json.loads((self.folder / "calibration.json").read_text())
+        self.info = json.loads((self.folder / "session.json").read_text(encoding="utf-8"))
+        self.calibration = json.loads((self.folder / "calibration.json").read_text(encoding="utf-8"))
         start = self.info["start_monotonic_s"]
         self.cameras: dict[str, Camera] = {}
         for name, entry in self.calibration["cameras"].items():
