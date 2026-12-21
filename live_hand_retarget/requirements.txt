@@ -1,0 +1,8 @@
+mediapipe
+mujoco>=4,<5
+scipy
+pyrealsense2; sys_platform == "win32"
+cv2-enumerate-cameras; sys_platform == "win32"
+av
+imageio-ffmpeg
+pillow

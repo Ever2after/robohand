@@ -86,43 +86,45 @@ def triangulate(cameras, keypoints, max_error_px=8.):
     keypoints[camera] = (J, 3), last column is confidence. Returns XYZ and
     per-joint validity. A single visible view never creates a 3D measurement.
     """
-    count = next(iter(keypoints.values())).shape[0]
+    items = [(cameras[key], values) for key, values in keypoints.items()]
+    count = len(items[0][1]) if items else 0
     result = np.full((count, 3), np.nan)
     confidence = np.zeros(count)
-    for joint in range(count):
-        observations = []
-        for key, data in keypoints.items():
-            u, v, weight = data[joint]
-            if weight <= .1 or not np.isfinite([u, v, weight]).all():
-                continue
-            c = cameras[key]
-            ray_world = c.unproject([[u, v]], [1])[0]
-            ray = transform(ray_world[None], c.camera_from_world)[0]
-            observations.append((c, ray[:2]/ray[2], float(weight), np.array([u, v])))
-        if len(observations) < 2:
-            continue
+    if len(items) < 2 or not count:
+        return result, confidence
+    observations = np.stack([values for _, values in items])
+    valid = np.isfinite(observations).all(axis=2) & (observations[:, :, 2] > .1)
+    weights = np.where(valid, observations[:, :, 2], 0.)
+    pixels = np.where(valid[:, :, None], observations[:, :, :2], 0.)
+    rows = np.empty((count, len(items), 2, 4))
+    for view, (camera, _) in enumerate(items):
+        extrinsic = camera.camera_from_world
+        ray = transform(camera.unproject(pixels[view], np.ones(count)), extrinsic)
+        xy = ray[:, :2] / ray[:, 2:]
+        rows[:, view] = np.sqrt(weights[view, :, None, None]) * (
+            xy[:, :, None] * extrinsic[2] - extrinsic[:2])
 
-        def dlt(rows):
-            a = []
-            for c, xy, weight, _ in rows:
-                p = c.camera_from_world[:3]
-                a.extend((np.sqrt(weight)*(xy[0]*p[2]-p[0]), np.sqrt(weight)*(xy[1]*p[2]-p[1])))
-            _, _, vh = np.linalg.svd(a)
-            return vh[-1, :3]/vh[-1, 3]
-
-        best = []
-        for pair in itertools.combinations(observations, 2):
-            candidate = dlt(pair)
-            inliers = []
-            for obs in observations:
-                uv, z = obs[0].project(candidate[None])
-                if z[0] > 0 and np.linalg.norm(uv[0]-obs[3]) < max_error_px:
-                    inliers.append(obs)
-            if len(inliers) > len(best):
-                best = inliers
-        if len(best) >= 2:
-            result[joint] = dlt(best)
-            confidence[joint] = np.mean([row[2] for row in best])
+    pairs = np.array(list(itertools.combinations(range(len(items)), 2)))
+    hypotheses = rows[:, pairs].reshape(count, len(pairs), 4, 4)
+    homogeneous = np.linalg.svd(hypotheses, full_matrices=False)[2][..., -1, :]
+    denominator = homogeneous[..., 3]
+    possible = valid[pairs].all(axis=1).T & (np.abs(denominator) > 1e-10)
+    candidates = homogeneous[..., :3] / np.where(possible, denominator, 1.)[..., None]
+    supports = []
+    for view, (camera, _) in enumerate(items):
+        uv, depth = camera.project(candidates.reshape(-1, 3))
+        error = np.linalg.norm(uv.reshape(count, len(pairs), 2) - pixels[view, :, None], axis=2)
+        supports.append(possible & valid[view, :, None] & (depth.reshape(count, len(pairs)) > 0) & (error < max_error_px))
+    inliers = np.stack(supports)
+    best = inliers[:, np.arange(count), inliers.sum(axis=0).argmax(axis=1)].T
+    measured = np.flatnonzero(best.sum(axis=1) >= 2)
+    if len(measured):
+        equations = (rows[measured] * best[measured, :, None, None]).reshape(len(measured), -1, 4)
+        solution = np.linalg.svd(equations, full_matrices=False)[2][:, -1]
+        finite = np.abs(solution[:, 3]) > 1e-10
+        indices = measured[finite]
+        result[indices] = solution[finite, :3] / solution[finite, 3:]
+        confidence[indices] = (weights.T[indices] * best[indices]).sum(axis=1) / best[indices].sum(axis=1)
     return result, confidence
 
 
